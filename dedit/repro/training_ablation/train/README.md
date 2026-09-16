@@ -16,15 +16,14 @@ Historical code identifiers retain `gt_preserve` for checkpoint compatibility.
 
 ## Frozen inputs
 
-- Target: `Qwen/Qwen3-4B`
+- Target: [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B)
 - Proposal:
   [Qwen3-4B DFlash 100K](https://huggingface.co/liddlefish/Qwen3-4B-DFlash-100K)
 - Shared initialization:
   [fresh 5L editor seed 42](https://huggingface.co/liddlefish/Qwen3-4B-DEdit-Fresh-Editor-5L-Seed42)
-- Proposal model SHA-256:
-  `2c40ecbb74fee5f23614dd552a96f9313e6fddc27e8857b9868009b88ec492bb`
-- Fresh editor SHA-256:
-  `b2b8c52e70c2525c0aaeddfa66ec6215f086236e3f62d349b8482b668db0a41a`
+
+Exact checkpoint and source hashes are pinned in the machine-readable
+configuration and source manifest in this directory.
 
 ## Frozen protocol
 

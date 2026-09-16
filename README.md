@@ -6,8 +6,8 @@ verification. Later proposal tokens can therefore help repair earlier
 predictions.
 
 This repository is the source and reproducibility package for the Qwen3-4B
-and Qwen3-8B experiments. It is based on SpecForge commit
-`0d4f87a29ff335979be017075ce635019bf9abde` and contains the frozen DEdit
+and Qwen3-8B experiments. It is built on
+[SpecForge](https://github.com/sgl-project/SpecForge) and contains the DEdit
 training implementation used by the selected paper checkpoints.
 
 ## What is included

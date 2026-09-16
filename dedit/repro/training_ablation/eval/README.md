@@ -32,9 +32,9 @@ hf download liddlefish/Qwen3-4B-DEdit-100K-Ablation-Minus-Both \
 
 ## Protocol
 
-All cells use Qwen3-4B revision
-`1cfa9a7208912126459214e8b04321603b3df60c`, five draft layers, target layers
-`[1, 9, 17, 25, 33]`, B16 / 15 proposals, greedy decoding,
+All cells use the pinned
+[Qwen3-4B target](https://huggingface.co/Qwen/Qwen3-4B), five draft layers,
+target layers `[1, 9, 17, 25, 33]`, B16 / 15 proposals, greedy decoding,
 `enable_thinking=False`, one eager target verification per round, all 3,405
 prompts / 3,485 response turns, and a 2,048-token cap.
 

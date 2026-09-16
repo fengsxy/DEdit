@@ -13,10 +13,8 @@ links will become public at release time.
 | Qwen3-8B | 800K | W16 | resume state included | [DEdit W16](https://huggingface.co/liddlefish/Qwen3-8B-DEdit-800K-W16) |
 | Qwen3-8B | 800K + 3K continuation | W32 | resume state included | [DEdit W32](https://huggingface.co/liddlefish/Qwen3-8B-DEdit-800K-W32) |
 
-The selected paper W32 model hashes are:
-
-- Qwen3-4B: `de2f65a1a0f8547bc2426a9127bb01ff929f0d60d4594c690c1b9af169c21320`
-- Qwen3-8B: `607707c756a27ff31e30b98cde1530019f92071295df07ead556107cc71f9eac`
+Exact model hashes are recorded in `dedit/configs/models.json` and in each
+Hugging Face repository's `checkpoint_manifest.json`.
 
 ## Baselines already archived
 

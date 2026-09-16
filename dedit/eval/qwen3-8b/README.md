@@ -5,9 +5,10 @@ This directory reproduces the fixed-depth P1-P4 evaluation of
 The repository may require Hugging Face authentication during release
 preparation; its URL will not change when made public.
 
-The frozen target is `Qwen/Qwen3-8B` at revision
-`b968826d9c46dd6066d109eabc6255188de91218`. The bundled `screen.json` and
-`full.json` manifests contain the exact seven-suite prompt selections.
+The frozen target is
+[Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B). Its exact revision and the
+seven-suite prompt selections are pinned in the bundled `screen.json` and
+`full.json` manifests.
 
 ```bash
 bash dedit/scripts/setup_eval_dependencies.sh
@@ -28,7 +29,6 @@ Set `NPROC_PER_NODE` to the number of local GPUs. Screen runs use 20 prompts
 and 128 generated tokens. Full runs use all 3,405 prompts / 3,485 response
 turns, 2,048 generated tokens, and symmetric P1-P4 timing repeats.
 
-The model SHA-256 is
-`607707c756a27ff31e30b98cde1530019f92071295df07ead556107cc71f9eac`.
 The W32 checkpoint is a 3,000-update weights-only continuation from W16 with a
-fresh optimizer and scheduler.
+fresh optimizer and scheduler. Its exact model hash is pinned in `models.json`
+and in the Hugging Face checkpoint manifest.

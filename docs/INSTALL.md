@@ -28,9 +28,9 @@ SDPA protocol.
 bash dedit/scripts/setup_eval_dependencies.sh
 ```
 
-This creates the ignored checkout `vendor/dflash` at commit
-`94e4abc5e0c31b67bc1a9d30f1cc34ece28a8756` and verifies the two source-file
-hashes consumed by the evaluator.
+This creates the ignored checkout `vendor/dflash` at the
+[pinned DFlash revision](https://github.com/z-lab/dflash/commit/94e4abc5e0c31b67bc1a9d30f1cc34ece28a8756)
+and verifies the two source files consumed by the evaluator.
 
 ## Download a DEdit checkpoint
 

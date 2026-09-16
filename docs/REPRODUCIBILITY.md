@@ -73,10 +73,10 @@ window. Do not resume the W16 optimizer state for this experiment.
 
 The frozen evaluators are target-specific:
 
-- `dedit/eval/qwen3-4b/` pins Qwen3-4B revision
-  `1cfa9a7208912126459214e8b04321603b3df60c`;
-- `dedit/eval/qwen3-8b/` pins Qwen3-8B revision
-  `b968826d9c46dd6066d109eabc6255188de91218`.
+- `dedit/eval/qwen3-4b/` pins the
+  [Qwen3-4B paper revision](https://huggingface.co/Qwen/Qwen3-4B/commit/1cfa9a7208912126459214e8b04321603b3df60c);
+- `dedit/eval/qwen3-8b/` pins the
+  [Qwen3-8B paper revision](https://huggingface.co/Qwen/Qwen3-8B/commit/b968826d9c46dd6066d109eabc6255188de91218).
 
 Download the corresponding W32 checkpoint before running an evaluation:
 
