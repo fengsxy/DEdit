@@ -9,7 +9,6 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -36,9 +35,7 @@ def test_each_pass_consumes_previous_argmax() -> None:
     graphed = object.__new__(GraphedMultiPass)
     graphed.model = model
     graphed.cache = object()
-    graphed.embed = lambda ids: F.one_hot(
-        ids, num_classes=vocab_size
-    ).float()
+    graphed.embed = lambda ids: F.one_hot(ids, num_classes=vocab_size).float()
     graphed.head = lambda hidden: hidden
     graphed.block = 4
     graphed.num_passes = 4

@@ -18,7 +18,6 @@ from trace_utils import (
     token_sha256,
 )
 
-
 COMMON_ARMS = (
     "dedit_p1_common16",
     "domino_causal_common16",
@@ -120,9 +119,7 @@ def validate_record(
                 errors.append(f"{label}:{arm_name}: accepted count drift")
             if int(arm.get("natural_tau", -1)) != expected_accepted + 1:
                 errors.append(f"{label}:{arm_name}: tau drift")
-            errors.extend(
-                validate_profile(arm, 16, f"{label}:{arm_name}")
-            )
+            errors.extend(validate_profile(arm, 16, f"{label}:{arm_name}"))
 
         intermediate = event.get("intermediate", {})
         if set(intermediate) != set(INTERMEDIATE_PASSES):
@@ -133,9 +130,7 @@ def validate_record(
             proposal = payload.get("proposal_ids", [])
             if len(proposal) != 31:
                 errors.append(f"{label}:{pass_name}: expected 31 tokens")
-            errors.extend(
-                validate_profile(payload, 31, f"{label}:{pass_name}")
-            )
+            errors.extend(validate_profile(payload, 31, f"{label}:{pass_name}"))
         if (
             arms["dedit_p1_common16"]["proposal_ids"]
             != intermediate["dedit_p1_full31"]["proposal_ids"][:16]
@@ -148,9 +143,7 @@ def validate_record(
             errors.append(f"{label}: P2 common prefix drift")
         if (
             arms["dedit_p2_explicit_bidir_common16"]["proposal_ids"]
-            != intermediate[
-                "dedit_p2_explicit_bidir_full31"
-            ]["proposal_ids"][:16]
+            != intermediate["dedit_p2_explicit_bidir_full31"]["proposal_ids"][:16]
         ):
             errors.append(f"{label}: explicit-bidir P2 prefix drift")
         if (
@@ -164,25 +157,19 @@ def validate_record(
         ):
             errors.append(f"{label}: P3 common prefix drift")
         if (
-            arms[
-                "dedit_p3_explicit_bidir_recursive_common16"
-            ]["proposal_ids"]
-            != intermediate[
-                "dedit_p3_explicit_bidir_recursive_full31"
-            ]["proposal_ids"][:16]
+            arms["dedit_p3_explicit_bidir_recursive_common16"]["proposal_ids"]
+            != intermediate["dedit_p3_explicit_bidir_recursive_full31"]["proposal_ids"][
+                :16
+            ]
         ):
             errors.append(f"{label}: explicit-bidir P3 prefix drift")
         if (
             arms["dedit_p3_causal_recursive_common16"]["proposal_ids"]
-            != intermediate[
-                "dedit_p3_causal_recursive_full31"
-            ]["proposal_ids"][:16]
+            != intermediate["dedit_p3_causal_recursive_full31"]["proposal_ids"][:16]
         ):
             errors.append(f"{label}: recursive causal P3 prefix drift")
 
-        trajectory_posterior = event.get(
-            "trajectory_target_posterior_ids", []
-        )
+        trajectory_posterior = event.get("trajectory_target_posterior_ids", [])
         p3_full = intermediate["dedit_p3_full31"]["proposal_ids"]
         if len(trajectory_posterior) != 31:
             errors.append(f"{label}: expected 31 trajectory targets")
@@ -196,9 +183,10 @@ def validate_record(
         if int(lengths[event_index]) != trajectory_accepted + 1:
             errors.append(f"{label}: trajectory tau drift")
         expected_common_p3 = min(max(trajectory_accepted, 0), 16)
-        if int(
-            arms["dedit_p3_common16"].get("accepted_proposals", -1)
-        ) != expected_common_p3:
+        if (
+            int(arms["dedit_p3_common16"].get("accepted_proposals", -1))
+            != expected_common_p3
+        ):
             errors.append(f"{label}: P3 common accepted count drift")
 
         protocol = event.get("protocol", {})
@@ -232,18 +220,14 @@ def validate_record(
                     or not math.isfinite(float(value))
                     or float(value) < 0
                 ):
-                    errors.append(
-                        f"{label}: invalid mask diagnostic {field}"
-                    )
+                    errors.append(f"{label}: invalid mask diagnostic {field}")
 
         emission = event.get("trajectory_emission", {})
         emitted_ids = [int(value) for value in emission.get("emitted_ids", [])]
         if len(emitted_ids) != int(emission.get("emitted", -1)):
             errors.append(f"{label}: emitted token count mismatch")
         reconstructed.extend(emitted_ids)
-        terminal_bonus = bool(
-            emission.get("terminal_bonus_emitted", False)
-        )
+        terminal_bonus = bool(emission.get("terminal_bonus_emitted", False))
         if terminal_bonus:
             terminal_id = emission.get("terminal_bonus_id")
             if terminal_id is None:
@@ -265,37 +249,21 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     events = [event for row in rows for event in row["events"]]
     mask_controls = [event["mask_control"] for event in events]
     p2_deltas = [
-        int(
-            event["arms"]["dedit_p2_explicit_bidir_common16"][
-                "accepted_proposals"
-            ]
-        )
-        - int(
-            event["arms"]["dedit_p2_causal_common16"][
-                "accepted_proposals"
-            ]
-        )
+        int(event["arms"]["dedit_p2_explicit_bidir_common16"]["accepted_proposals"])
+        - int(event["arms"]["dedit_p2_causal_common16"]["accepted_proposals"])
         for event in events
     ]
     p3_deltas = [
         int(
-            event["arms"][
-                "dedit_p3_explicit_bidir_recursive_common16"
-            ]["accepted_proposals"]
-        )
-        - int(
-            event["arms"]["dedit_p3_causal_recursive_common16"][
+            event["arms"]["dedit_p3_explicit_bidir_recursive_common16"][
                 "accepted_proposals"
             ]
         )
+        - int(event["arms"]["dedit_p3_causal_recursive_common16"]["accepted_proposals"])
         for event in events
     ]
     wins = Counter(
-        "bidirectional"
-        if delta > 0
-        else "causal"
-        if delta < 0
-        else "tie"
+        "bidirectional" if delta > 0 else "causal" if delta < 0 else "tie"
         for delta in p3_deltas
     )
     return {
@@ -305,56 +273,41 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             float(row["trajectory_natural_tau"]) for row in rows
         ),
         "round_weighted_tau": statistics.mean(
-            int(value)
-            for row in rows
-            for value in row["trajectory_acceptance_lengths"]
+            int(value) for row in rows for value in row["trajectory_acceptance_lengths"]
         ),
         "common_mean_accepted": {
             arm: statistics.mean(
-                int(event["arms"][arm]["accepted_proposals"])
-                for event in events
+                int(event["arms"][arm]["accepted_proposals"]) for event in events
             )
             for arm in COMMON_ARMS
         },
-        "p2_explicit_bidir_minus_causal_round_mean": statistics.mean(
-            p2_deltas
-        ),
+        "p2_explicit_bidir_minus_causal_round_mean": statistics.mean(p2_deltas),
         "p3_explicit_bidir_minus_recursive_causal_round_mean": statistics.mean(
             p3_deltas
         ),
         "p3_winner_counts": dict(sorted(wins.items())),
         "reference_match_counts": dict(
             sorted(
-                Counter(str(row.get("output_matches_reference")) for row in rows).items()
+                Counter(
+                    str(row.get("output_matches_reference")) for row in rows
+                ).items()
             )
         ),
         "native_vs_explicit_bidir_mask_path": {
             "p2_top1_drift_rounds": sum(
-                not item[
-                    "p2_native_vs_explicit_bidir_top1_equal"
-                ]
+                not item["p2_native_vs_explicit_bidir_top1_equal"]
                 for item in mask_controls
             ),
             "p3_top1_drift_rounds": sum(
-                not item[
-                    "p3_native_vs_explicit_bidir_top1_equal"
-                ]
+                not item["p3_native_vs_explicit_bidir_top1_equal"]
                 for item in mask_controls
             ),
             "p2_max_abs_logit_delta": max(
-                float(
-                    item[
-                        "p2_native_vs_explicit_bidir_max_abs_logit_delta"
-                    ]
-                )
+                float(item["p2_native_vs_explicit_bidir_max_abs_logit_delta"])
                 for item in mask_controls
             ),
             "p3_max_abs_logit_delta": max(
-                float(
-                    item[
-                        "p3_native_vs_explicit_bidir_max_abs_logit_delta"
-                    ]
-                )
+                float(item["p3_native_vs_explicit_bidir_max_abs_logit_delta"])
                 for item in mask_controls
             ),
         },
@@ -381,16 +334,12 @@ def main() -> int:
         if repaired:
             errors.append(f"{shard}: incomplete tail required repair")
         rows.extend(shard_rows)
-        shard_hashes[str(shard.relative_to(args.output_dir))] = sha256_file(
-            shard
-        )
+        shard_hashes[str(shard.relative_to(args.output_dir))] = sha256_file(shard)
     keys = [row.get("record_key") for row in rows]
     if len(keys) != len(set(keys)):
         errors.append("duplicate record keys")
     if len(rows) != int(meta["expected_records"]):
-        errors.append(
-            f"record count {len(rows)} != {meta['expected_records']}"
-        )
+        errors.append(f"record count {len(rows)} != {meta['expected_records']}")
     for row in rows:
         errors.extend(
             validate_record(

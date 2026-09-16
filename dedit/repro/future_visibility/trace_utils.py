@@ -44,13 +44,10 @@ def load_baseline_rows(
                     "baseline_output_text",
                 )
                 if all(
-                    rows[key].get(field) == row.get(field)
-                    for field in identity_fields
+                    rows[key].get(field) == row.get(field) for field in identity_fields
                 ):
                     continue
-                raise RuntimeError(
-                    f"{path}: conflicting duplicate baseline key {key}"
-                )
+                raise RuntimeError(f"{path}: conflicting duplicate baseline key {key}")
             rows[key] = row
     if not rows:
         raise RuntimeError(f"{path}: baseline is empty")
@@ -75,8 +72,7 @@ def select_aligned_baseline(
                 baseline = None
     if required and baseline is None:
         raise RuntimeError(
-            f"multi-turn prompt {key} requires an input-matched "
-            "frozen baseline"
+            f"multi-turn prompt {key} requires an input-matched " "frozen baseline"
         )
     return baseline, input_match
 
@@ -124,13 +120,10 @@ def compare_token_sequences(
     corrupted_positions = [
         index for index in changed_positions if index < source_accepted
     ]
-    first_rejection = (
-        source_accepted if source_accepted < len(source_ids) else None
-    )
-    first_rejection_repaired = (
-        first_rejection is not None
-        and int(output_ids[first_rejection]) == int(target_ids[first_rejection])
-    )
+    first_rejection = source_accepted if source_accepted < len(source_ids) else None
+    first_rejection_repaired = first_rejection is not None and int(
+        output_ids[first_rejection]
+    ) == int(target_ids[first_rejection])
 
     return {
         "source_accepted_proposals": int(source_accepted),

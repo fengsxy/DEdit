@@ -18,6 +18,7 @@ therefore differ only by added shared-drafter refinement forwards. The
 prompt-wide pass-1 cache prefill remains outside the TPOT boundary; every later
 operation is timed.
 """
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -36,15 +37,18 @@ class StaticDraftCache:
     the same slots written by pass 1.
     """
 
-    def __init__(self, n_layers: int, kv_heads: int, head_dim: int,
-                 max_len: int, dtype, device) -> None:
+    def __init__(
+        self, n_layers: int, kv_heads: int, head_dim: int, max_len: int, dtype, device
+    ) -> None:
         self.max_len = max_len
-        self.k = [torch.zeros(1, kv_heads, max_len, head_dim,
-                              dtype=dtype, device=device)
-                  for _ in range(n_layers)]
-        self.v = [torch.zeros(1, kv_heads, max_len, head_dim,
-                              dtype=dtype, device=device)
-                  for _ in range(n_layers)]
+        self.k = [
+            torch.zeros(1, kv_heads, max_len, head_dim, dtype=dtype, device=device)
+            for _ in range(n_layers)
+        ]
+        self.v = [
+            torch.zeros(1, kv_heads, max_len, head_dim, dtype=dtype, device=device)
+            for _ in range(n_layers)
+        ]
         self._len = 0
 
     def update(self, k, v, layer_idx, cache_kwargs):
@@ -65,8 +69,16 @@ class GraphedMultiPass:
 
     NOISE = None  # block_size, set in __init__
 
-    def __init__(self, model, target, public_model, block_size: int,
-                 max_len: int, temperature: float, num_passes: int) -> None:
+    def __init__(
+        self,
+        model,
+        target,
+        public_model,
+        block_size: int,
+        max_len: int,
+        temperature: float,
+        num_passes: int,
+    ) -> None:
         if temperature != 0.0:
             raise ValueError("graphed multi-pass supports temperature=0 only")
         if num_passes < 2:
@@ -81,9 +93,13 @@ class GraphedMultiPass:
         cfg = model.config
         dtype = next(model.parameters()).dtype
         self.cache = StaticDraftCache(
-            cfg.num_hidden_layers, cfg.num_key_value_heads,
+            cfg.num_hidden_layers,
+            cfg.num_key_value_heads,
             getattr(cfg, "head_dim", cfg.hidden_size // cfg.num_attention_heads),
-            max_len, dtype, dev)
+            max_len,
+            dtype,
+            dev,
+        )
         n_tl = len(model.target_layer_ids)
         self.th_width = n_tl * target.config.hidden_size
         # Shared across buckets (shapes do not depend on ctx): the mask over
@@ -106,26 +122,34 @@ class GraphedMultiPass:
         previous pass's full argmax proposal.
         """
         model, cache = self.model, self.cache
-        h1 = model(target_hidden=b["th"],
-                   noise_embedding=self.embed(b["blk"]),
-                   position_ids=b["pos"],
-                   attention_mask=self.mask,
-                   past_key_values=cache, use_cache=True,
-                   cache_position=b["cpos"], is_causal=False)
-        logits1 = self.head(h1[:, 1 - self.block:, :])
+        h1 = model(
+            target_hidden=b["th"],
+            noise_embedding=self.embed(b["blk"]),
+            position_ids=b["pos"],
+            attention_mask=self.mask,
+            past_key_values=cache,
+            use_cache=True,
+            cache_position=b["cpos"],
+            is_causal=False,
+        )
+        logits1 = self.head(h1[:, 1 - self.block :, :])
         predictions = logits1.argmax(dim=-1)
         # Dead under final_update=full; kept so the graphed arm does the same
         # arithmetic as the established P2 Full-CG arm.
         logits1.float().softmax(dim=-1).amax(dim=-1)
         for _ in range(1, self.num_passes):
             next_block = torch.cat([b["blk"][:, :1], predictions], dim=1)
-            hidden = model(target_hidden=b["th"],
-                           noise_embedding=self.embed(next_block),
-                           position_ids=b["pos"],
-                           attention_mask=self.mask,
-                           past_key_values=cache, use_cache=True,
-                           cache_position=b["cpos"], is_causal=False)
-            logits = self.head(hidden[:, 1 - self.block:, :])
+            hidden = model(
+                target_hidden=b["th"],
+                noise_embedding=self.embed(next_block),
+                position_ids=b["pos"],
+                attention_mask=self.mask,
+                past_key_values=cache,
+                use_cache=True,
+                cache_position=b["cpos"],
+                is_causal=False,
+            )
+            logits = self.head(hidden[:, 1 - self.block :, :])
             predictions = logits.argmax(dim=-1)
         b["out"].copy_(predictions)
 
@@ -182,16 +206,22 @@ class GraphedMultiPass:
         b["cpos"].copy_(idx)
         # Valid K = everything written after this block's copies land.
         self.mask.fill_(self.neg)
-        self.mask[..., :start + self.block].zero_()
+        self.mask[..., : start + self.block].zero_()
         b["graph"].replay()
         return b["out"]
 
 
 @torch.inference_mode()
 def multi_pass_generate_graphed(
-    public_model, model, target, graphed: GraphedMultiPass,
-    input_ids: torch.LongTensor, max_new_tokens: int,
-    stop_token_ids, temperature: float, block_size: int,
+    public_model,
+    model,
+    target,
+    graphed: GraphedMultiPass,
+    input_ids: torch.LongTensor,
+    max_new_tokens: int,
+    stop_token_ids,
+    temperature: float,
+    block_size: int,
     return_stats: bool,
 ):
     """Generate with the full multi-pass region replayed per block.
@@ -210,23 +240,33 @@ def multi_pass_generate_graphed(
     if max_length + block_size > graphed.cache.max_len:
         raise ValueError(
             f"static cache too small: need {max_length + block_size}, "
-            f"have {graphed.cache.max_len}")
+            f"have {graphed.cache.max_len}"
+        )
 
-    output_ids = torch.full((1, max_length + block_size), mask_token_id,
-                            dtype=torch.long, device=target.device)
-    position_ids = torch.arange(output_ids.shape[1],
-                                device=target.device).unsqueeze(0)
+    output_ids = torch.full(
+        (1, max_length + block_size),
+        mask_token_id,
+        dtype=torch.long,
+        device=target.device,
+    )
+    position_ids = torch.arange(output_ids.shape[1], device=target.device).unsqueeze(0)
     past_key_values_target = public_model.DynamicCache()
     draft_cache = graphed.cache
     draft_cache._len = 0
 
     prefill_start = _cuda_time() if return_stats else None
-    output = target(input_ids, position_ids=position_ids[:, :num_input_tokens],
-                    past_key_values=past_key_values_target, use_cache=True,
-                    logits_to_keep=1, output_hidden_states=True)
+    output = target(
+        input_ids,
+        position_ids=position_ids[:, :num_input_tokens],
+        past_key_values=past_key_values_target,
+        use_cache=True,
+        logits_to_keep=1,
+        output_hidden_states=True,
+    )
     output_ids[:, :num_input_tokens] = input_ids
-    output_ids[:, num_input_tokens:num_input_tokens + 1] = sample(
-        output.logits, temperature)
+    output_ids[:, num_input_tokens : num_input_tokens + 1] = sample(
+        output.logits, temperature
+    )
     target_hidden = extract(output.hidden_states, model.target_layer_ids)
     time_to_first_token = _cuda_time() - prefill_start if return_stats else None
 
@@ -236,26 +276,28 @@ def multi_pass_generate_graphed(
     draft_prefill = True
 
     while start < max_length:
-        block_output_ids = output_ids[:, start:start + block_size].clone()
+        block_output_ids = output_ids[:, start : start + block_size].clone()
         ctx = target_hidden.shape[1]
 
         if ctx <= block_size + 1 and not draft_prefill:
-            final_predictions = graphed.refine(
-                target_hidden, block_output_ids, start)
+            final_predictions = graphed.refine(target_hidden, block_output_ids, start)
         else:
             # Prompt-wide first block: same math, eager kernels, same cache.
             cache_len = draft_cache.get_seq_length()
-            span_idx = torch.arange(cache_len, start + block_size,
-                                    device=target.device)
+            span_idx = torch.arange(cache_len, start + block_size, device=target.device)
             graphed.mask.fill_(graphed.neg)
-            graphed.mask[..., :start + block_size].zero_()
-            h1 = model(target_hidden=target_hidden,
-                       noise_embedding=target.model.embed_tokens(block_output_ids),
-                       position_ids=span_idx.unsqueeze(0),
-                       attention_mask=graphed.mask,
-                       past_key_values=draft_cache, use_cache=True,
-                       cache_position=span_idx, is_causal=False)
-            logits1 = target.lm_head(h1[:, 1 - block_size:, :])
+            graphed.mask[..., : start + block_size].zero_()
+            h1 = model(
+                target_hidden=target_hidden,
+                noise_embedding=target.model.embed_tokens(block_output_ids),
+                position_ids=span_idx.unsqueeze(0),
+                attention_mask=graphed.mask,
+                past_key_values=draft_cache,
+                use_cache=True,
+                cache_position=span_idx,
+                is_causal=False,
+            )
+            logits1 = target.lm_head(h1[:, 1 - block_size :, :])
             pred1 = sample(logits1)
 
             # Match the pinned timing boundary: exclude only the prompt-wide
@@ -281,39 +323,50 @@ def multi_pass_generate_graphed(
                     is_causal=False,
                 )
                 final_predictions = sample(
-                    target.lm_head(hidden[:, 1 - block_size:, :])
+                    target.lm_head(hidden[:, 1 - block_size :, :])
                 )
         draft_cache.crop(start)
         block_output_ids[:, 1:] = final_predictions
 
-        output = target(block_output_ids,
-                        position_ids=position_ids[:, start:start + block_size],
-                        past_key_values=past_key_values_target, use_cache=True,
-                        output_hidden_states=True)
+        output = target(
+            block_output_ids,
+            position_ids=position_ids[:, start : start + block_size],
+            past_key_values=past_key_values_target,
+            use_cache=True,
+            output_hidden_states=True,
+        )
         posterior = sample(output.logits, temperature)
-        acceptance_length = ((block_output_ids[:, 1:] == posterior[:, :-1])
-                             .cumprod(dim=1).sum(dim=1)[0].item())
-        output_ids[:, start:start + acceptance_length + 1] = \
-            block_output_ids[:, :acceptance_length + 1]
+        acceptance_length = (
+            (block_output_ids[:, 1:] == posterior[:, :-1])
+            .cumprod(dim=1)
+            .sum(dim=1)[0]
+            .item()
+        )
+        output_ids[:, start : start + acceptance_length + 1] = block_output_ids[
+            :, : acceptance_length + 1
+        ]
         output_ids[:, start + acceptance_length + 1] = posterior[:, acceptance_length]
         start += acceptance_length + 1
         past_key_values_target.crop(start)
         acceptance_lengths.append(acceptance_length + 1)
-        target_hidden = extract(output.hidden_states,
-                                model.target_layer_ids)[:, :acceptance_length + 1, :]
+        target_hidden = extract(output.hidden_states, model.target_layer_ids)[
+            :, : acceptance_length + 1, :
+        ]
 
         if stop_token_ids is not None and any(
-                stop_token_id in output_ids[:, num_input_tokens:]
-                for stop_token_id in stop_token_ids):
+            stop_token_id in output_ids[:, num_input_tokens:]
+            for stop_token_id in stop_token_ids
+        ):
             break
 
-    output_ids = output_ids[:, :min(start + 1, max_length)]
+    output_ids = output_ids[:, : min(start + 1, max_length)]
     if stop_token_ids is not None:
         stop_tensor = torch.tensor(stop_token_ids, device=output_ids.device)
         stop_indices = torch.isin(
-            output_ids[0][num_input_tokens:], stop_tensor).nonzero(as_tuple=True)[0]
+            output_ids[0][num_input_tokens:], stop_tensor
+        ).nonzero(as_tuple=True)[0]
         if stop_indices.numel() > 0:
-            output_ids = output_ids[:, :num_input_tokens + stop_indices[0] + 1]
+            output_ids = output_ids[:, : num_input_tokens + stop_indices[0] + 1]
 
     if not return_stats:
         return output_ids
@@ -324,8 +377,9 @@ def multi_pass_generate_graphed(
         num_input_tokens=num_input_tokens,
         num_output_tokens=num_output_tokens,
         time_to_first_token=time_to_first_token,
-        time_per_output_token=(total_decode_time / num_output_tokens
-                               if num_output_tokens > 0 else 0.0),
+        time_per_output_token=(
+            total_decode_time / num_output_tokens if num_output_tokens > 0 else 0.0
+        ),
         acceptance_lengths=acceptance_lengths,
         num_draft_passes=graphed.num_passes,
     )

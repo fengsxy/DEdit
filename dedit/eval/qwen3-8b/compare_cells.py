@@ -13,9 +13,7 @@ from pathlib import Path
 
 def load_rows(path: Path) -> dict[tuple[int, int, str, int], dict]:
     rows = {}
-    occurrences: collections.Counter[tuple[int, int, str]] = (
-        collections.Counter()
-    )
+    occurrences: collections.Counter[tuple[int, int, str]] = collections.Counter()
     with path.open(encoding="utf-8") as handle:
         for line in handle:
             if not line.strip():
@@ -38,13 +36,10 @@ def row_tau(row: dict) -> float:
 
 def pooled_acceptance(rows: dict) -> float:
     accepted = sum(
-        int(value) - 1
-        for row in rows.values()
-        for value in row["acceptance_lengths"]
+        int(value) - 1 for row in rows.values() for value in row["acceptance_lengths"]
     )
     proposed = sum(
-        int(row["k_draft"]) * len(row["acceptance_lengths"])
-        for row in rows.values()
+        int(row["k_draft"]) * len(row["acceptance_lengths"]) for row in rows.values()
     )
     return accepted / proposed
 
@@ -71,15 +66,9 @@ def main() -> None:
     for key in sorted(reference):
         left = reference[key]
         right = candidate[key]
-        input_matches += (
-            left["input_token_sha256"] == right["input_token_sha256"]
-        )
-        output_matches += (
-            left["spec_output_sha256"] == right["spec_output_sha256"]
-        )
-        trajectory_matches += (
-            left["acceptance_lengths"] == right["acceptance_lengths"]
-        )
+        input_matches += left["input_token_sha256"] == right["input_token_sha256"]
+        output_matches += left["spec_output_sha256"] == right["spec_output_sha256"]
+        trajectory_matches += left["acceptance_lengths"] == right["acceptance_lengths"]
         left_tau = row_tau(left)
         right_tau = row_tau(right)
         reference_taus.append(left_tau)
@@ -100,8 +89,7 @@ def main() -> None:
         )
     if args.require_trajectory_match and trajectory_matches != responses:
         raise RuntimeError(
-            f"{args.suite}: only {trajectory_matches}/{responses} "
-            "trajectories match"
+            f"{args.suite}: only {trajectory_matches}/{responses} " "trajectories match"
         )
 
     left_tau = statistics.mean(reference_taus)

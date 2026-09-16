@@ -8,7 +8,6 @@ import math
 import sys
 from pathlib import Path
 
-
 SUITES = {
     "gsm8k",
     "math500",

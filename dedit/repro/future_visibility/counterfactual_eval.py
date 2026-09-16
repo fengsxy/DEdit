@@ -18,13 +18,6 @@ import torch
 from safetensors.torch import load_file
 from torch import distributed as torch_dist
 from torch import nn
-from transformers import (
-    AutoConfig,
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    DynamicCache,
-)
-
 from trace_utils import (
     append_jsonl_durable,
     atomic_write_json,
@@ -35,8 +28,8 @@ from trace_utils import (
     sha256_file,
     token_sha256,
 )
+from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer, DynamicCache
 from visibility import build_edit_attention_mask
-
 
 TRAJECTORY = "dedit_w32_p3_native31"
 COMMON_PROPOSALS = 16
@@ -51,6 +44,7 @@ ARM_ORDER = (
     "dedit_p3_explicit_bidir_recursive_common16",
     "dedit_p3_causal_recursive_common16",
 )
+
 
 def canonical_sha256(payload: Any) -> str:
     encoded = json.dumps(
@@ -75,9 +69,7 @@ def build_domino_class(public_model):
             super().__init__(config)
             dflash_config = config.dflash_config
             self.projector_type = dflash_config.get("projector_type")
-            self.pure_draft_prefix_len = dflash_config.get(
-                "pure_draft_prefix_len", 0
-            )
+            self.pure_draft_prefix_len = dflash_config.get("pure_draft_prefix_len", 0)
             self.emb_dim = dflash_config["emb_dim"]
             self.gru_hidden_dim = dflash_config["gru_hidden_dim"]
             if self.projector_type != "domino":
@@ -141,9 +133,7 @@ def load_draft_exact(
     draft.config._attn_implementation = attention_backend
     draft = draft.to(device=device, dtype=torch.bfloat16).eval()
 
-    parameter_count = sum(
-        parameter.numel() for parameter in draft.parameters()
-    )
+    parameter_count = sum(parameter.numel() for parameter in draft.parameters())
     if parameter_count != expected_parameters:
         raise RuntimeError(
             f"{checkpoint}: parameter count {parameter_count} != "
@@ -176,9 +166,7 @@ def load_exact_models(config: dict[str, Any], device):
         )
     attention_backend = benchmark._get_transformers_attn_impl()
     if attention_backend != "sdpa":
-        raise RuntimeError(
-            f"attention backend drifted to {attention_backend}"
-        )
+        raise RuntimeError(f"attention backend drifted to {attention_backend}")
 
     for prefix in ("domino", "dedit"):
         checkpoint = Path(config[f"{prefix}_checkpoint"])
@@ -195,12 +183,16 @@ def load_exact_models(config: dict[str, Any], device):
             config[f"{prefix}_code_sha256"],
         )
 
-    target = AutoModelForCausalLM.from_pretrained(
-        config["target_model"],
-        attn_implementation=attention_backend,
-        dtype=torch.bfloat16,
-        local_files_only=True,
-    ).to(device).eval()
+    target = (
+        AutoModelForCausalLM.from_pretrained(
+            config["target_model"],
+            attn_implementation=attention_backend,
+            dtype=torch.bfloat16,
+            local_files_only=True,
+        )
+        .to(device)
+        .eval()
+    )
     tokenizer = AutoTokenizer.from_pretrained(
         config["target_model"], local_files_only=True
     )
@@ -236,9 +228,7 @@ def load_exact_models(config: dict[str, Any], device):
             "domino": domino_parameters,
             "dedit": dedit_parameters,
         },
-        "target_layer_ids": [
-            int(value) for value in domino.target_layer_ids
-        ],
+        "target_layer_ids": [int(value) for value in domino.target_layer_ids],
         "domino_block_size": int(domino.block_size),
         "dedit_block_size": int(dedit.block_size),
         "common_proposals": COMMON_PROPOSALS,
@@ -285,12 +275,10 @@ def logit_profile(
             float(value) for value in selected_probability[0].tolist()
         ],
         "top1_probability": [
-            float(value)
-            for value in probabilities.amax(dim=-1)[0].tolist()
+            float(value) for value in probabilities.amax(dim=-1)[0].tolist()
         ],
         "top1_top2_margin": [
-            float(value)
-            for value in (values[..., 0] - values[..., 1])[0].tolist()
+            float(value) for value in (values[..., 0] - values[..., 1])[0].tolist()
         ],
     }
 
@@ -402,9 +390,7 @@ def dedit_candidates_rich(
         use_cache=True,
         is_causal=False,
     )
-    logits_2_causal = target.lm_head(
-        hidden_2_causal[:, 1 - block_size :, :]
-    )
+    logits_2_causal = target.lm_head(hidden_2_causal[:, 1 - block_size :, :])
     predictions_2_causal = torch.argmax(logits_2_causal, dim=-1)
     profile_2_causal = logit_profile(
         logits_2_causal,
@@ -416,9 +402,7 @@ def dedit_candidates_rich(
     block_3_explicit_bidir[:, 1:] = predictions_2_explicit_bidir
     hidden_3_explicit_bidir = dedit(
         target_hidden=target_hidden,
-        noise_embedding=target.model.embed_tokens(
-            block_3_explicit_bidir
-        ),
+        noise_embedding=target.model.embed_tokens(block_3_explicit_bidir),
         position_ids=span,
         attention_mask=bidirectional_mask,
         past_key_values=cache,
@@ -449,9 +433,7 @@ def dedit_candidates_rich(
         use_cache=True,
         is_causal=False,
     )
-    logits_3_causal = target.lm_head(
-        hidden_3_causal[:, 1 - block_size :, :]
-    )
+    logits_3_causal = target.lm_head(hidden_3_causal[:, 1 - block_size :, :])
     predictions_3_causal = torch.argmax(logits_3_causal, dim=-1)
     profile_3_causal = logit_profile(
         logits_3_causal,
@@ -480,19 +462,13 @@ def dedit_candidates_rich(
             torch.equal(predictions_2, predictions_2_explicit_bidir)
         ),
         "p2_native_vs_explicit_bidir_max_abs_logit_delta": float(
-            (logits_2.float() - logits_2_explicit_bidir.float())
-            .abs()
-            .amax()
-            .item()
+            (logits_2.float() - logits_2_explicit_bidir.float()).abs().amax().item()
         ),
         "p3_native_vs_explicit_bidir_top1_equal": bool(
             torch.equal(predictions_3, predictions_3_explicit_bidir)
         ),
         "p3_native_vs_explicit_bidir_max_abs_logit_delta": float(
-            (logits_3.float() - logits_3_explicit_bidir.float())
-            .abs()
-            .amax()
-            .item()
+            (logits_3.float() - logits_3_explicit_bidir.float()).abs().amax().item()
         ),
     }
     del (
@@ -520,18 +496,14 @@ def dedit_candidates_rich(
         "p2_explicit_bidir_ids": predictions_2_explicit_bidir,
         "p2_causal_ids": predictions_2_causal,
         "p3_ids": predictions_3,
-        "p3_explicit_bidir_recursive_ids": (
-            predictions_3_explicit_bidir
-        ),
+        "p3_explicit_bidir_recursive_ids": (predictions_3_explicit_bidir),
         "p3_causal_recursive_ids": predictions_3_causal,
         "p1_profile": profile_1,
         "p2_profile": profile_2,
         "p2_explicit_bidir_profile": profile_2_explicit_bidir,
         "p2_causal_profile": profile_2_causal,
         "p3_profile": profile_3,
-        "p3_explicit_bidir_recursive_profile": (
-            profile_3_explicit_bidir
-        ),
+        "p3_explicit_bidir_recursive_profile": (profile_3_explicit_bidir),
         "p3_causal_recursive_profile": profile_3_causal,
         "mask_control": mask_control,
     }
@@ -554,9 +526,7 @@ def domino_correct_shared_rich(
     parallel_hiddens = domino(
         target_hidden=target_hidden,
         noise_embedding=target.model.embed_tokens(block),
-        position_ids=position_ids[
-            :, cache.get_seq_length() : start + block_size
-        ],
+        position_ids=position_ids[:, cache.get_seq_length() : start + block_size],
         past_key_values=cache,
         use_cache=True,
         is_causal=False,
@@ -643,8 +613,7 @@ def arm_payload(
 ) -> dict[str, Any]:
     ids = [int(token_id) for token_id in proposal_ids[0].tolist()]
     posterior_ids = [
-        int(token_id)
-        for token_id in verification["posterior"][0, :-1].tolist()
+        int(token_id) for token_id in verification["posterior"][0, :-1].tolist()
     ][: len(ids)]
     accepted = (
         int(verification["accepted"])
@@ -697,9 +666,7 @@ def measure_response(
         dtype=torch.long,
         device=device,
     )
-    position_ids = torch.arange(
-        output_ids.shape[1], device=device
-    ).unsqueeze(0)
+    position_ids = torch.arange(output_ids.shape[1], device=device).unsqueeze(0)
     target_cache = DynamicCache()
     domino_cache = DynamicCache()
     dedit_cache = DynamicCache()
@@ -749,12 +716,8 @@ def measure_response(
 
         anchor = dedit_rows["anchor"]
         candidates = {
-            "dedit_p1_common16": torch.cat(
-                [anchor, common_p1], dim=1
-            ),
-            "domino_causal_common16": torch.cat(
-                [anchor, domino_rows["ids"]], dim=1
-            ),
+            "dedit_p1_common16": torch.cat([anchor, common_p1], dim=1),
+            "domino_causal_common16": torch.cat([anchor, domino_rows["ids"]], dim=1),
             "dedit_p2_common16": torch.cat(
                 [
                     anchor,
@@ -772,30 +735,22 @@ def measure_response(
             "dedit_p2_explicit_bidir_common16": torch.cat(
                 [
                     anchor,
-                    dedit_rows["p2_explicit_bidir_ids"][
-                        :, :COMMON_PROPOSALS
-                    ],
+                    dedit_rows["p2_explicit_bidir_ids"][:, :COMMON_PROPOSALS],
                 ],
                 dim=1,
             ),
-            "dedit_p3_native31": torch.cat(
-                [anchor, dedit_rows["p3_ids"]], dim=1
-            ),
+            "dedit_p3_native31": torch.cat([anchor, dedit_rows["p3_ids"]], dim=1),
             "dedit_p3_causal_recursive_common16": torch.cat(
                 [
                     anchor,
-                    dedit_rows["p3_causal_recursive_ids"][
-                        :, :COMMON_PROPOSALS
-                    ],
+                    dedit_rows["p3_causal_recursive_ids"][:, :COMMON_PROPOSALS],
                 ],
                 dim=1,
             ),
             "dedit_p3_explicit_bidir_recursive_common16": torch.cat(
                 [
                     anchor,
-                    dedit_rows["p3_explicit_bidir_recursive_ids"][
-                        :, :COMMON_PROPOSALS
-                    ],
+                    dedit_rows["p3_explicit_bidir_recursive_ids"][:, :COMMON_PROPOSALS],
                 ],
                 dim=1,
             ),
@@ -812,15 +767,11 @@ def measure_response(
             },
             "dedit_p2_causal_common16": {
                 key: values[:COMMON_PROPOSALS]
-                for key, values in dedit_rows[
-                    "p2_causal_profile"
-                ].items()
+                for key, values in dedit_rows["p2_causal_profile"].items()
             },
             "dedit_p2_explicit_bidir_common16": {
                 key: values[:COMMON_PROPOSALS]
-                for key, values in dedit_rows[
-                    "p2_explicit_bidir_profile"
-                ].items()
+                for key, values in dedit_rows["p2_explicit_bidir_profile"].items()
             },
             "dedit_p3_common16": {
                 key: values[:COMMON_PROPOSALS]
@@ -828,9 +779,7 @@ def measure_response(
             },
             "dedit_p3_causal_recursive_common16": {
                 key: values[:COMMON_PROPOSALS]
-                for key, values in dedit_rows[
-                    "p3_causal_recursive_profile"
-                ].items()
+                for key, values in dedit_rows["p3_causal_recursive_profile"].items()
             },
             "dedit_p3_explicit_bidir_recursive_common16": {
                 key: values[:COMMON_PROPOSALS]
@@ -862,16 +811,12 @@ def measure_response(
         trajectory_candidate = candidates["dedit_p3_native31"]
         trajectory_output = target(
             trajectory_candidate,
-            position_ids=position_ids[
-                :, start : start + trajectory_candidate.shape[1]
-            ],
+            position_ids=position_ids[:, start : start + trajectory_candidate.shape[1]],
             past_key_values=target_cache,
             use_cache=True,
             output_hidden_states=True,
         )
-        trajectory_posterior = torch.argmax(
-            trajectory_output.logits, dim=-1
-        )
+        trajectory_posterior = torch.argmax(trajectory_output.logits, dim=-1)
         trajectory_accepted = accepted_proposals(
             trajectory_candidate, trajectory_posterior
         )
@@ -907,9 +852,7 @@ def measure_response(
             ),
             "dedit_p2_explicit_bidir_common16": arm_payload(
                 tokenizer,
-                dedit_rows["p2_explicit_bidir_ids"][
-                    :, :COMMON_PROPOSALS
-                ],
+                dedit_rows["p2_explicit_bidir_ids"][:, :COMMON_PROPOSALS],
                 profiles["dedit_p2_explicit_bidir_common16"],
                 verified["dedit_p2_explicit_bidir_common16"],
             ),
@@ -918,29 +861,19 @@ def measure_response(
                 dedit_rows["p3_ids"][:, :COMMON_PROPOSALS],
                 profiles["dedit_p3_common16"],
                 trajectory_verification,
-                accepted_override=min(
-                    trajectory_accepted, COMMON_PROPOSALS
-                ),
+                accepted_override=min(trajectory_accepted, COMMON_PROPOSALS),
             ),
             "dedit_p3_causal_recursive_common16": arm_payload(
                 tokenizer,
-                dedit_rows["p3_causal_recursive_ids"][
-                    :, :COMMON_PROPOSALS
-                ],
+                dedit_rows["p3_causal_recursive_ids"][:, :COMMON_PROPOSALS],
                 profiles["dedit_p3_causal_recursive_common16"],
                 verified["dedit_p3_causal_recursive_common16"],
             ),
             "dedit_p3_explicit_bidir_recursive_common16": arm_payload(
                 tokenizer,
-                dedit_rows["p3_explicit_bidir_recursive_ids"][
-                    :, :COMMON_PROPOSALS
-                ],
-                profiles[
-                    "dedit_p3_explicit_bidir_recursive_common16"
-                ],
-                verified[
-                    "dedit_p3_explicit_bidir_recursive_common16"
-                ],
+                dedit_rows["p3_explicit_bidir_recursive_ids"][:, :COMMON_PROPOSALS],
+                profiles["dedit_p3_explicit_bidir_recursive_common16"],
+                verified["dedit_p3_explicit_bidir_recursive_common16"],
             ),
         }
         intermediate = {
@@ -978,9 +911,7 @@ def measure_response(
                 proposal_payload(
                     tokenizer,
                     dedit_rows["p3_explicit_bidir_recursive_ids"],
-                    dedit_rows[
-                        "p3_explicit_bidir_recursive_profile"
-                    ],
+                    dedit_rows["p3_explicit_bidir_recursive_profile"],
                 )
             ),
         }
@@ -1011,9 +942,7 @@ def measure_response(
             ),
             "dedit_p3_bidir_vs_causal_recursive": comparison_payload(
                 arms["dedit_p3_causal_recursive_common16"],
-                arms[
-                    "dedit_p3_explicit_bidir_recursive_common16"
-                ],
+                arms["dedit_p3_explicit_bidir_recursive_common16"],
             ),
             "dedit_p2_native_vs_explicit_bidir": comparison_payload(
                 arms["dedit_p2_common16"],
@@ -1021,9 +950,7 @@ def measure_response(
             ),
             "dedit_p3_native_vs_explicit_bidir": comparison_payload(
                 arms["dedit_p3_common16"],
-                arms[
-                    "dedit_p3_explicit_bidir_recursive_common16"
-                ],
+                arms["dedit_p3_explicit_bidir_recursive_common16"],
             ),
             "dedit_p3_vs_domino": comparison_payload(
                 arms["domino_causal_common16"],
@@ -1031,9 +958,7 @@ def measure_response(
             ),
         }
 
-        prefix_ids = [
-            int(token_id) for token_id in output_ids[0, :start].tolist()
-        ]
+        prefix_ids = [int(token_id) for token_id in output_ids[0, :start].tolist()]
         natural_emitted = trajectory_accepted + 1
         remaining = max_length - start
         emitted = min(natural_emitted, remaining)
@@ -1046,8 +971,7 @@ def measure_response(
             stop_truncated = stop_position + 1 < emitted
             emitted = stop_position + 1
         emitted_ids = [
-            int(token_id)
-            for token_id in trajectory_candidate[0, :emitted].tolist()
+            int(token_id) for token_id in trajectory_candidate[0, :emitted].tolist()
         ]
 
         event = {
@@ -1056,9 +980,7 @@ def measure_response(
             "prefix_token_sha256": token_sha256(prefix_ids),
             "context_tail_ids": [
                 int(token_id)
-                for token_id in output_ids[
-                    0, max(0, start - 64) : start + 1
-                ].tolist()
+                for token_id in output_ids[0, max(0, start - 64) : start + 1].tolist()
             ],
             "context_tail_text": decode_ids(
                 tokenizer,
@@ -1070,14 +992,11 @@ def measure_response(
                 ],
             ),
             "anchor_id": int(anchor[0, 0].item()),
-            "anchor_text": decode_ids(
-                tokenizer, [int(anchor[0, 0].item())]
-            ),
+            "anchor_text": decode_ids(tokenizer, [int(anchor[0, 0].item())]),
             "trajectory": TRAJECTORY,
             "trajectory_accepted_proposals": trajectory_accepted,
             "trajectory_target_posterior_ids": [
-                int(token_id)
-                for token_id in trajectory_posterior[0, :-1].tolist()
+                int(token_id) for token_id in trajectory_posterior[0, :-1].tolist()
             ],
             "arms": arms,
             "intermediate": intermediate,
@@ -1110,9 +1029,7 @@ def measure_response(
                 "emitted_ids": emitted_ids,
                 "emitted_text": decode_ids(tokenizer, emitted_ids),
                 "stop_hit": stop_position is not None,
-                "stop_source": (
-                    "candidate" if stop_position is not None else None
-                ),
+                "stop_source": ("candidate" if stop_position is not None else None),
                 "stop_truncated": stop_truncated,
                 "horizon_truncated": horizon_truncated,
                 "terminal_bonus_emitted": False,
@@ -1122,9 +1039,7 @@ def measure_response(
         }
         events.append(event)
 
-        output_ids[:, start : start + emitted] = trajectory_candidate[
-            :, :emitted
-        ]
+        output_ids[:, start : start + emitted] = trajectory_candidate[:, :emitted]
         trajectory_lengths.append(int(trajectory_accepted) + 1)
         start += emitted
         target_cache.crop(start)
@@ -1142,9 +1057,7 @@ def measure_response(
                     "stop_source": "target_bonus",
                     "terminal_bonus_emitted": True,
                     "terminal_bonus_id": next_token_id,
-                    "terminal_bonus_text": decode_ids(
-                        tokenizer, [next_token_id]
-                    ),
+                    "terminal_bonus_text": decode_ids(tokenizer, [next_token_id]),
                 }
             )
             start += 1
@@ -1157,8 +1070,7 @@ def measure_response(
         del trajectory_output
 
     generated = [
-        int(token_id)
-        for token_id in output_ids[0, input_length:start].tolist()
+        int(token_id) for token_id in output_ids[0, input_length:start].tolist()
     ]
     return {
         "output_tokens": len(generated),
@@ -1262,10 +1174,7 @@ def generate_direct_reference(
         pad_token_id=stop_token_ids[0],
         use_cache=True,
     )
-    return [
-        int(token_id)
-        for token_id in generated[0, input_ids.shape[1] :].tolist()
-    ]
+    return [int(token_id) for token_id in generated[0, input_ids.shape[1] :].tolist()]
 
 
 def parse_args() -> argparse.Namespace:
@@ -1349,9 +1258,7 @@ def main() -> int:
         "suite": args.suite,
         "manifest_key": args.manifest_key,
         "manifest_sha256": manifest_spec["sha256"],
-        "prompt_set_sha256": manifest["suites"][args.suite][
-            "prompt_set_sha256"
-        ],
+        "prompt_set_sha256": manifest["suites"][args.suite]["prompt_set_sha256"],
         "baseline_sha256": baseline_sha256,
         "config_sha256": config_sha256,
         "evaluator_sha256": evaluator_sha256,
@@ -1375,10 +1282,7 @@ def main() -> int:
         "expected_response_inputs": len(work),
         "expected_records": len(work),
         "baseline_input_match_counts": {
-            label: sum(
-                str(item["baseline_input_match"]) == label
-                for item in work
-            )
+            label: sum(str(item["baseline_input_match"]) == label for item in work)
             for label in ("True", "False", "None")
         },
         "model_metadata": model_metadata,
@@ -1393,9 +1297,7 @@ def main() -> int:
         if meta_path.exists():
             existing = json.loads(meta_path.read_text(encoding="utf-8"))
             if existing["identity_sha256"] != identity_sha256:
-                raise RuntimeError(
-                    f"{meta_path} belongs to a different experiment"
-                )
+                raise RuntimeError(f"{meta_path} belongs to a different experiment")
         else:
             atomic_write_json(meta_path, meta)
     if torch_dist.is_initialized():
@@ -1415,9 +1317,7 @@ def main() -> int:
     started = time.perf_counter()
     completed_now = 0
     rank_work = [
-        row
-        for row in work
-        if int(row["manifest_position"]) % world_size == rank
+        row for row in work if int(row["manifest_position"]) % world_size == rank
     ]
     for work_index, item in enumerate(rank_work):
         record_key = (
@@ -1472,9 +1372,7 @@ def main() -> int:
                 "input_token_sha256": item["input_token_sha256"],
                 "baseline_input_match": item["baseline_input_match"],
                 "baseline_output_tokens": item["baseline_output_tokens"],
-                "baseline_output_sha256": item[
-                    "baseline_output_sha256"
-                ],
+                "baseline_output_sha256": item["baseline_output_sha256"],
                 "reference_kind": (
                     "same_horizon_direct_target"
                     if direct_reference_ids is not None
@@ -1539,8 +1437,7 @@ def main() -> int:
     if torch_dist.is_initialized():
         torch_dist.destroy_process_group()
     print(
-        f"rank {rank}: finished, appended {completed_now} records to "
-        f"{shard_path}",
+        f"rank {rank}: finished, appended {completed_now} records to " f"{shard_path}",
         flush=True,
     )
     return 0

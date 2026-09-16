@@ -8,7 +8,6 @@ import os
 import random
 from pathlib import Path
 
-
 ALGORITHM = "python_random_sample_line_indices_v1"
 
 
@@ -58,9 +57,7 @@ def scan_input(
             selected_position += 1
 
     if selected_position != len(indices):
-        raise ValueError(
-            f"selected {selected_position} rows, expected {len(indices)}"
-        )
+        raise ValueError(f"selected {selected_position} rows, expected {len(indices)}")
     return row_count, input_digest.hexdigest(), selected_digest.hexdigest()
 
 

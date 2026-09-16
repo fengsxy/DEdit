@@ -24,6 +24,7 @@ that cannot be accused of favouring us. Two deviations are forced and recorded:
 Everything about how these are consumed -- chat template, max_new_tokens,
 temperature, the timing path -- stays with the pinned harness.
 """
+
 from __future__ import annotations
 
 # Domino model/utils.py:274-277
@@ -63,7 +64,7 @@ EXTRA_DATASETS = {
         "format": lambda x: AIME25_PROMPT.format(**x),
         "expected_records": 30,
         "provenance": "Domino model/utils.py:274 (MathArena/aime_2025 -> "
-                      "yentinglin/aime_2025, same 30 problems, offline cache)",
+        "yentinglin/aime_2025, same 30 problems, offline cache)",
     },
     "livecodebench": {
         "load_args": ("livecodebench/code_generation",),
@@ -71,18 +72,30 @@ EXTRA_DATASETS = {
         "format": format_livecodebench,
         "expected_records": 400,
         "provenance": "Domino model/utils.py:309 (code_generation_lite -> "
-                      "code_generation, same formatter fields, offline cache)",
+        "code_generation, same formatter fields, offline cache)",
     },
 }
 
-SUITES = ["gsm8k", "math500", "humaneval", "mbpp", "mt-bench",
-          "aime25", "livecodebench"]
+SUITES = [
+    "gsm8k",
+    "math500",
+    "humaneval",
+    "mbpp",
+    "mt-bench",
+    "aime25",
+    "livecodebench",
+]
 
 # Record counts we require before trusting a run. The first five are the pinned
 # harness's own EXPECTED_RECORD_COUNTS; a mismatch means the cache drifted.
 EXPECTED_RECORDS = {
-    "gsm8k": 1319, "math500": 500, "humaneval": 164, "mbpp": 257,
-    "mt-bench": 80, "aime25": 30, "livecodebench": 400,
+    "gsm8k": 1319,
+    "math500": 500,
+    "humaneval": 164,
+    "mbpp": 257,
+    "mt-bench": 80,
+    "aime25": 30,
+    "livecodebench": 400,
 }
 
 
@@ -100,9 +113,7 @@ def load_suite(benchmark, name: str) -> list[dict]:
     if name in EXTRA_DATASETS:
         path = benchmark.CACHE_DIR / f"{name}.jsonl"
         if not path.exists():
-            raise FileNotFoundError(
-                f"{path} missing -- run prepare_extra_cache first"
-            )
+            raise FileNotFoundError(f"{path} missing -- run prepare_extra_cache first")
         with path.open() as handle:
             return [json.loads(line) for line in handle]
     return benchmark.load_and_process_dataset(name)
@@ -117,6 +128,7 @@ def prepare_extra_cache(cache_dir) -> dict:
     """
     import json
     import os
+
     from datasets import load_dataset
 
     written = {}
@@ -132,8 +144,8 @@ def prepare_extra_cache(cache_dir) -> dict:
         with tmp.open("w", encoding="utf-8") as handle:
             for row in rows:
                 handle.write(
-                    json.dumps({"turns": [cfg["format"](row)]},
-                               ensure_ascii=False) + "\n"
+                    json.dumps({"turns": [cfg["format"](row)]}, ensure_ascii=False)
+                    + "\n"
                 )
         os.replace(tmp, out)
         with out.open() as handle:

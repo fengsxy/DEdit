@@ -827,13 +827,8 @@ def main():
                     args, epoch, global_step, dflash_model, draft_model, optimizer
                 )
 
-            if (
-                args.stop_after_step is not None
-                and global_step >= args.stop_after_step
-            ):
-                print_on_rank0(
-                    f"Reached requested stop step {args.stop_after_step}"
-                )
+            if args.stop_after_step is not None and global_step >= args.stop_after_step:
+                print_on_rank0(f"Reached requested stop step {args.stop_after_step}")
                 stop_training = True
                 break
 

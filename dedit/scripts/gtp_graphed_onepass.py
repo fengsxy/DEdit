@@ -15,20 +15,27 @@ borderline draft argmax; outputs stay byte-equal by verify construction, tau
 drifts epsilon-unbiased in aggregate) -- gated by verify_cg_gtp.py --pass1
 against the recorded eager rows in results/full.
 """
+
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 import torch
-
 from gtp_graphed_multipass import StaticDraftCache
 
 
 class GraphedOnePass:
     """One graph per ctx width, replaying {forward, lm_head, argmax}."""
 
-    def __init__(self, model, target, public_model, block_size: int,
-                 max_len: int, temperature: float) -> None:
+    def __init__(
+        self,
+        model,
+        target,
+        public_model,
+        block_size: int,
+        max_len: int,
+        temperature: float,
+    ) -> None:
         if temperature != 0.0:
             raise ValueError("graphed one-pass supports temperature=0 only")
         self.model = model
@@ -39,9 +46,13 @@ class GraphedOnePass:
         cfg = model.config
         dtype = next(model.parameters()).dtype
         self.cache = StaticDraftCache(
-            cfg.num_hidden_layers, cfg.num_key_value_heads,
+            cfg.num_hidden_layers,
+            cfg.num_key_value_heads,
             getattr(cfg, "head_dim", cfg.hidden_size // cfg.num_attention_heads),
-            max_len, dtype, dev)
+            max_len,
+            dtype,
+            dev,
+        )
         n_tl = len(model.target_layer_ids)
         self.th_width = n_tl * target.config.hidden_size
         self.mask = torch.zeros(1, 1, block_size, max_len, dtype=dtype, device=dev)
@@ -52,13 +63,17 @@ class GraphedOnePass:
         self.dtype = dtype
 
     def _body(self, b: dict) -> None:
-        h = self.model(target_hidden=b["th"],
-                       noise_embedding=self.embed(b["blk"]),
-                       position_ids=b["pos"],
-                       attention_mask=self.mask,
-                       past_key_values=self.cache, use_cache=True,
-                       cache_position=b["cpos"], is_causal=False)
-        logits = self.head(h[:, 1 - self.block:, :])
+        h = self.model(
+            target_hidden=b["th"],
+            noise_embedding=self.embed(b["blk"]),
+            position_ids=b["pos"],
+            attention_mask=self.mask,
+            past_key_values=self.cache,
+            use_cache=True,
+            cache_position=b["cpos"],
+            is_causal=False,
+        )
+        logits = self.head(h[:, 1 - self.block :, :])
         b["out"].copy_(logits.argmax(dim=-1))
 
     def _bucket(self, ctx: int) -> dict:
@@ -103,17 +118,24 @@ class GraphedOnePass:
         b["pos"].copy_(idx.unsqueeze(0))
         b["cpos"].copy_(idx)
         self.mask.fill_(self.neg)
-        self.mask[..., :start + self.block].zero_()
+        self.mask[..., : start + self.block].zero_()
         b["graph"].replay()
         return b["out"]
 
 
 @torch.inference_mode()
 def dflash_generate_graphed(
-    public_model, model, target, graphed: GraphedOnePass,
-    input_ids: torch.LongTensor, max_new_tokens: int,
-    stop_token_ids, temperature: float, block_size: int,
-    return_stats: bool, graphed_target=None,
+    public_model,
+    model,
+    target,
+    graphed: GraphedOnePass,
+    input_ids: torch.LongTensor,
+    max_new_tokens: int,
+    stop_token_ids,
+    temperature: float,
+    block_size: int,
+    return_stats: bool,
+    graphed_target=None,
 ):
     """The pinned dflash_generate with the drafter call replayed per block.
 
@@ -134,12 +156,16 @@ def dflash_generate_graphed(
     if max_length + block_size > graphed.cache.max_len:
         raise ValueError(
             f"static cache too small: need {max_length + block_size}, "
-            f"have {graphed.cache.max_len}")
+            f"have {graphed.cache.max_len}"
+        )
 
-    output_ids = torch.full((1, max_length + block_size), mask_token_id,
-                            dtype=torch.long, device=target.device)
-    position_ids = torch.arange(output_ids.shape[1],
-                                device=target.device).unsqueeze(0)
+    output_ids = torch.full(
+        (1, max_length + block_size),
+        mask_token_id,
+        dtype=torch.long,
+        device=target.device,
+    )
+    position_ids = torch.arange(output_ids.shape[1], device=target.device).unsqueeze(0)
     past_key_values_target = (
         None if graphed_target is not None else public_model.DynamicCache()
     )
@@ -167,7 +193,7 @@ def dflash_generate_graphed(
         if target_hidden is None:
             raise RuntimeError("target prefill did not return hidden states")
     output_ids[:, :num_input_tokens] = input_ids
-    output_ids[:, num_input_tokens:num_input_tokens + 1] = anchor
+    output_ids[:, num_input_tokens : num_input_tokens + 1] = anchor
     time_to_first_token = _cuda_time() - prefill_start if return_stats else None
 
     decode_start = _cuda_time() if return_stats else None
@@ -176,26 +202,31 @@ def dflash_generate_graphed(
     draft_prefill = True
 
     while start < max_length:
-        block_output_ids = output_ids[:, start:start + block_size].clone()
+        block_output_ids = output_ids[:, start : start + block_size].clone()
         ctx = target_hidden.shape[1]
 
         if ctx <= block_size + 1 and not draft_prefill:
             block_output_ids[:, 1:] = graphed.draft(
-                target_hidden, block_output_ids, start)
+                target_hidden, block_output_ids, start
+            )
         else:
             cache_len = draft_cache.get_seq_length()
-            span_idx = torch.arange(cache_len, start + block_size,
-                                    device=target.device)
+            span_idx = torch.arange(cache_len, start + block_size, device=target.device)
             graphed.mask.fill_(graphed.neg)
-            graphed.mask[..., :start + block_size].zero_()
-            h = model(target_hidden=target_hidden,
-                      noise_embedding=target.model.embed_tokens(block_output_ids),
-                      position_ids=span_idx.unsqueeze(0),
-                      attention_mask=graphed.mask,
-                      past_key_values=draft_cache, use_cache=True,
-                      cache_position=span_idx, is_causal=False)
+            graphed.mask[..., : start + block_size].zero_()
+            h = model(
+                target_hidden=target_hidden,
+                noise_embedding=target.model.embed_tokens(block_output_ids),
+                position_ids=span_idx.unsqueeze(0),
+                attention_mask=graphed.mask,
+                past_key_values=draft_cache,
+                use_cache=True,
+                cache_position=span_idx,
+                is_causal=False,
+            )
             block_output_ids[:, 1:] = sample(
-                target.lm_head(h[:, 1 - block_size:, :]), temperature)
+                target.lm_head(h[:, 1 - block_size :, :]), temperature
+            )
         draft_cache.crop(start)
 
         if draft_prefill:
@@ -206,7 +237,7 @@ def dflash_generate_graphed(
         if graphed_target is None:
             output = target(
                 block_output_ids,
-                position_ids=position_ids[:, start:start + block_size],
+                position_ids=position_ids[:, start : start + block_size],
                 past_key_values=past_key_values_target,
                 use_cache=True,
                 output_hidden_states=True,
@@ -221,29 +252,36 @@ def dflash_generate_graphed(
                 block_output_ids,
                 start=start,
             )
-        acceptance_length = ((block_output_ids[:, 1:] == posterior[:, :-1])
-                             .cumprod(dim=1).sum(dim=1)[0].item())
-        output_ids[:, start:start + acceptance_length + 1] = \
-            block_output_ids[:, :acceptance_length + 1]
+        acceptance_length = (
+            (block_output_ids[:, 1:] == posterior[:, :-1])
+            .cumprod(dim=1)
+            .sum(dim=1)[0]
+            .item()
+        )
+        output_ids[:, start : start + acceptance_length + 1] = block_output_ids[
+            :, : acceptance_length + 1
+        ]
         output_ids[:, start + acceptance_length + 1] = posterior[:, acceptance_length]
         start += acceptance_length + 1
         if past_key_values_target is not None:
             past_key_values_target.crop(start)
         acceptance_lengths.append(acceptance_length + 1)
-        target_hidden = next_target_hidden[:, :acceptance_length + 1, :]
+        target_hidden = next_target_hidden[:, : acceptance_length + 1, :]
 
         if stop_token_ids is not None and any(
-                stop_token_id in output_ids[:, num_input_tokens:]
-                for stop_token_id in stop_token_ids):
+            stop_token_id in output_ids[:, num_input_tokens:]
+            for stop_token_id in stop_token_ids
+        ):
             break
 
-    output_ids = output_ids[:, :min(start + 1, max_length)]
+    output_ids = output_ids[:, : min(start + 1, max_length)]
     if stop_token_ids is not None:
         stop_tensor = torch.tensor(stop_token_ids, device=output_ids.device)
         stop_indices = torch.isin(
-            output_ids[0][num_input_tokens:], stop_tensor).nonzero(as_tuple=True)[0]
+            output_ids[0][num_input_tokens:], stop_tensor
+        ).nonzero(as_tuple=True)[0]
         if stop_indices.numel() > 0:
-            output_ids = output_ids[:, :num_input_tokens + stop_indices[0] + 1]
+            output_ids = output_ids[:, : num_input_tokens + stop_indices[0] + 1]
 
     if not return_stats:
         return output_ids
@@ -254,7 +292,8 @@ def dflash_generate_graphed(
         num_input_tokens=num_input_tokens,
         num_output_tokens=num_output_tokens,
         time_to_first_token=time_to_first_token,
-        time_per_output_token=(total_decode_time / num_output_tokens
-                               if num_output_tokens > 0 else 0.0),
+        time_per_output_token=(
+            total_decode_time / num_output_tokens if num_output_tokens > 0 else 0.0
+        ),
         acceptance_lengths=acceptance_lengths,
     )

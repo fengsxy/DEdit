@@ -43,7 +43,9 @@ def gather_causal_teacher_hidden(
     if label_indices.ndim != 3:
         raise ValueError("label_indices must have shape [batch, blocks, block_size]")
     if last_hidden_states.size(0) != label_indices.size(0):
-        raise ValueError("teacher hidden states and label indices have different batches")
+        raise ValueError(
+            "teacher hidden states and label indices have different batches"
+        )
 
     batch_size, num_blocks, block_size = label_indices.shape
     hidden_size = last_hidden_states.size(-1)
@@ -83,7 +85,9 @@ def build_l1_token_mask(
 ) -> torch.Tensor:
     """Select L1 positions while retaining the original valid-token boundary."""
     if scope not in _VALID_L1_SCOPES:
-        raise ValueError(f"l1_scope={scope!r}; must be one of {sorted(_VALID_L1_SCOPES)}")
+        raise ValueError(
+            f"l1_scope={scope!r}; must be one of {sorted(_VALID_L1_SCOPES)}"
+        )
 
     valid_mask = valid_mask.bool()
     if scope == "all":
@@ -249,13 +253,11 @@ class OnlineDFlashModel(nn.Module):
             raise ValueError(f"dpace_alpha must be in [0, 1], got {dpace_alpha}")
         if oput_pass1_loss not in {"all", "high"}:
             raise ValueError(
-                "oput_pass1_loss must be 'all' or 'high', "
-                f"got {oput_pass1_loss!r}"
+                "oput_pass1_loss must be 'all' or 'high', " f"got {oput_pass1_loss!r}"
             )
         if oput_pass2_loss not in {"all", "low"}:
             raise ValueError(
-                "oput_pass2_loss must be 'all' or 'low', "
-                f"got {oput_pass2_loss!r}"
+                "oput_pass2_loss must be 'all' or 'low', " f"got {oput_pass2_loss!r}"
             )
         for name, mode in (
             ("pass1_attention_mode", pass1_attention_mode),
@@ -282,17 +284,18 @@ class OnlineDFlashModel(nn.Module):
             )
         if l1_token_chunk_size <= 0:
             raise ValueError(
-                "l1_token_chunk_size must be positive, "
-                f"got {l1_token_chunk_size}"
+                "l1_token_chunk_size must be positive, " f"got {l1_token_chunk_size}"
             )
         if l1_alpha > 0 and loss_type != "dflash":
-            raise ValueError("probability L1 is implemented only for loss_type='dflash'")
-        if l1_alpha > 0 and l1_scope != "all" and (
-            not oput or oput_mode != "gt_guided"
-        ):
             raise ValueError(
-                "L1 scopes high_conf and overwrite require GT-guided OPUT"
+                "probability L1 is implemented only for loss_type='dflash'"
             )
+        if (
+            l1_alpha > 0
+            and l1_scope != "all"
+            and (not oput or oput_mode != "gt_guided")
+        ):
+            raise ValueError("L1 scopes high_conf and overwrite require GT-guided OPUT")
         if l1_alpha > 0 and l1_pass in {"pass2", "both"} and not oput:
             raise ValueError("pass-2 probability L1 requires OPUT")
 
@@ -477,7 +480,9 @@ class OnlineDFlashModel(nn.Module):
         if any(student.size(0) != num_positions for student in flat_students.values()):
             raise ValueError("teacher and student sampled-position counts do not match")
         if any(weight.numel() != num_positions for weight in flat_weights.values()):
-            raise ValueError("teacher and L1-weight sampled-position counts do not match")
+            raise ValueError(
+                "teacher and L1-weight sampled-position counts do not match"
+            )
 
         union_selected = torch.zeros(
             num_positions, dtype=torch.bool, device=flat_teacher_hidden.device
@@ -491,8 +496,7 @@ class OnlineDFlashModel(nn.Module):
             for name in flat_students
         }
         denominators = {
-            name: weight.sum().clamp_min(1e-6)
-            for name, weight in flat_weights.items()
+            name: weight.sum().clamp_min(1e-6) for name, weight in flat_weights.items()
         }
         if selected_indices.numel() == 0:
             return {
@@ -509,14 +513,11 @@ class OnlineDFlashModel(nn.Module):
             for name, student in flat_students.items():
                 student_prob = F.softmax(student[indices].float(), dim=-1)
                 token_l1 = (student_prob - teacher_prob).abs().sum(dim=-1)
-                numerators[name] = numerators[name] + (
-                    token_l1 * flat_weights[name][indices]
-                ).sum()
+                numerators[name] = (
+                    numerators[name] + (token_l1 * flat_weights[name][indices]).sum()
+                )
 
-        return {
-            name: numerators[name] / denominators[name]
-            for name in flat_students
-        }
+        return {name: numerators[name] / denominators[name] for name in flat_students}
 
     def forward(
         self,
@@ -621,14 +622,13 @@ class OnlineDFlashModel(nn.Module):
         if self.oput and self.training:
             with torch.no_grad():
                 if self.oput_mode == "gt_guided":
-                    pass1_maxprob, pred_ids_pass1 = torch.softmax(
-                        logits, dim=-1
-                    ).max(dim=-1)
+                    pass1_maxprob, pred_ids_pass1 = torch.softmax(logits, dim=-1).max(
+                        dim=-1
+                    )
                     pass1_maxprob_flat = pass1_maxprob.view(bsz, -1)
                     high_conf = pass1_maxprob_flat > self.oput_conf_threshold
                     true_overwrite = high_conf & (
-                        pred_ids_pass1.view(bsz, -1)
-                        != flat_targets.view(bsz, -1)
+                        pred_ids_pass1.view(bsz, -1) != flat_targets.view(bsz, -1)
                     )
                 else:
                     pred_ids_pass1 = torch.argmax(logits, dim=-1)
@@ -650,9 +650,7 @@ class OnlineDFlashModel(nn.Module):
 
             flat_weights = loss_weights.view(-1)
             valid_token_count = flat_weights.sum() + 1e-6
-            pass1_ce_loss = (
-                loss_per_token * flat_weights
-            ).sum() / valid_token_count
+            pass1_ce_loss = (loss_per_token * flat_weights).sum() / valid_token_count
         elif self.loss_type in _DPACE_LOSS_TYPES:
             neg_log_q = loss_per_token.view_as(target_ids)
             with torch.no_grad():
@@ -701,13 +699,16 @@ class OnlineDFlashModel(nn.Module):
                     if self.oput_pass2_fill == "token":
                         low_conf_fill = flat_preds
                     elif self.oput_pass2_fill == "mixed":
-                        mid_conf = pass1_maxprob_flat.view(
-                            bsz, n_blocks * bs
-                        ) > self.oput_mixed_threshold
+                        mid_conf = (
+                            pass1_maxprob_flat.view(bsz, n_blocks * bs)
+                            > self.oput_mixed_threshold
+                        )
                         low_conf_fill = torch.where(mid_conf, flat_preds, all_mask)
                     else:  # "mask"
                         low_conf_fill = all_mask
-                    edit_noise_ids = torch.where(flat_high_conf, gt_tokens, low_conf_fill)
+                    edit_noise_ids = torch.where(
+                        flat_high_conf, gt_tokens, low_conf_fill
+                    )
                 else:
                     edit_noise_ids = flat_preds.clone()
 
@@ -716,11 +717,16 @@ class OnlineDFlashModel(nn.Module):
                 valid_anchors = anchor_positions.clamp(0, seq_len - 1)
                 anchor_tokens = torch.gather(input_ids, 1, valid_anchors)
                 anchor_tokens = torch.where(
-                    block_keep_mask, anchor_tokens,
+                    block_keep_mask,
+                    anchor_tokens,
                     torch.full_like(anchor_tokens, self.mask_token_id),
                 )
-                batch_idx = torch.arange(bsz, device=device).unsqueeze(1).expand(bsz, n_blocks)
-                edit_noise_ids[batch_idx, block_starts.unsqueeze(0).expand(bsz, -1)] = anchor_tokens
+                batch_idx = (
+                    torch.arange(bsz, device=device).unsqueeze(1).expand(bsz, n_blocks)
+                )
+                edit_noise_ids[batch_idx, block_starts.unsqueeze(0).expand(bsz, -1)] = (
+                    anchor_tokens
+                )
 
             edit_noise_embedding = self.embed_tokens(edit_noise_ids)
 
@@ -735,15 +741,14 @@ class OnlineDFlashModel(nn.Module):
 
             # Loss computation
             edit_flat_logits = edit_logits.view(-1, edit_logits.size(-1))
-            edit_loss_per_token = F.cross_entropy(edit_flat_logits, flat_targets, reduction="none")
+            edit_loss_per_token = F.cross_entropy(
+                edit_flat_logits, flat_targets, reduction="none"
+            )
 
             if self.loss_type == "dflash":
                 edit_loss_weights = weight_mask.clone()
 
-                if (
-                    self.oput_mode == "gt_guided"
-                    and self.oput_pass2_loss == "low"
-                ):
+                if self.oput_mode == "gt_guided" and self.oput_pass2_loss == "low":
                     selective_mask = (~high_conf).float().view(bsz, n_blocks, bs)
                     edit_loss_weights = edit_loss_weights * selective_mask
 
@@ -763,13 +768,13 @@ class OnlineDFlashModel(nn.Module):
                 with torch.no_grad():
                     eq = torch.exp(-edit_neg_log_q)
                     edit_dpace_weights = self._dpace_weight(
-                        eq, weight_mask, weight_mask > 0, self.loss_type,
+                        eq,
+                        weight_mask,
+                        weight_mask > 0,
+                        self.loss_type,
                     )
                 edit_loss_w = weight_mask * edit_dpace_weights
-                if (
-                    self.oput_mode == "gt_guided"
-                    and self.oput_pass2_loss == "low"
-                ):
+                if self.oput_mode == "gt_guided" and self.oput_pass2_loss == "low":
                     selective_mask = (~high_conf).float().view_as(target_ids)
                     edit_loss_w = edit_loss_w * selective_mask
                 edit_loss_weights = edit_loss_w
@@ -812,8 +817,8 @@ class OnlineDFlashModel(nn.Module):
             weights_by_pass = {}
             if self.l1_pass in {"pass1", "both"}:
                 student_logits_by_pass["pass1"] = logits
-                weights_by_pass["pass1"] = (
-                    loss_weights * l1_token_mask.to(loss_weights.dtype)
+                weights_by_pass["pass1"] = loss_weights * l1_token_mask.to(
+                    loss_weights.dtype
                 )
             if self.l1_pass in {"pass2", "both"}:
                 if edit_logits is None or edit_loss_weights is None:
@@ -821,9 +826,8 @@ class OnlineDFlashModel(nn.Module):
                         "pass-2 probability L1 requested but no OPUT pass was produced"
                     )
                 student_logits_by_pass["pass2"] = edit_logits
-                weights_by_pass["pass2"] = (
-                    edit_loss_weights
-                    * l1_token_mask.to(edit_loss_weights.dtype)
+                weights_by_pass["pass2"] = edit_loss_weights * l1_token_mask.to(
+                    edit_loss_weights.dtype
                 )
 
             l1_losses = self._compute_l1_losses(

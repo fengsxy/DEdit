@@ -20,9 +20,7 @@ def create_sdpa_mask(
     key_value_len = seq_len + query_len
 
     query_indices = torch.arange(query_len, device=device).view(1, 1, -1, 1)
-    key_value_indices = torch.arange(key_value_len, device=device).view(
-        1, 1, 1, -1
-    )
+    key_value_indices = torch.arange(key_value_len, device=device).view(1, 1, 1, -1)
     query_block_ids = query_indices // block_size
     expanded_anchors = anchor_positions.view(
         batch_size, 1, num_blocks, 1
@@ -34,9 +32,9 @@ def create_sdpa_mask(
     is_draft_key = key_value_indices >= seq_len
     draft_block_ids = (key_value_indices - seq_len) // block_size
     same_draft_block = is_draft_key & (query_block_ids == draft_block_ids)
-    valid_block = block_keep_mask.view(
-        batch_size, 1, num_blocks, 1
-    ).repeat_interleave(block_size, dim=2)
+    valid_block = block_keep_mask.view(batch_size, 1, num_blocks, 1).repeat_interleave(
+        block_size, dim=2
+    )
     return (context_visible | same_draft_block) & valid_block
 
 
@@ -44,9 +42,7 @@ def anchor_seed_for_step(base_seed: int, global_step: int, rank: int) -> int:
     """Map a training coordinate to a local RNG seed independent of model RNG."""
     modulus = (1 << 63) - 1
     return (
-        int(base_seed)
-        + 1_000_003 * int(global_step)
-        + 97_409 * int(rank)
+        int(base_seed) + 1_000_003 * int(global_step) + 97_409 * int(rank)
     ) % modulus
 
 
@@ -69,9 +65,7 @@ def sample_anchor_positions(
         raise ValueError("sample has no valid training anchors")
 
     generator = torch.Generator(device=device)
-    generator.manual_seed(
-        anchor_seed_for_step(base_seed, global_step, rank)
-    )
+    generator.manual_seed(anchor_seed_for_step(base_seed, global_step, rank))
     random_values = torch.rand(
         valid.shape,
         dtype=torch.float32,
@@ -168,25 +162,17 @@ def gather_targets_and_weights(
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """Gather same-position labels and the shared M2T/T2T loss weights."""
     _, seq_len = input_ids.shape
-    offsets = torch.arange(
-        block_size, device=input_ids.device
-    ).view(1, 1, -1)
+    offsets = torch.arange(block_size, device=input_ids.device).view(1, 1, -1)
     label_indices = anchor_positions.unsqueeze(-1) + offsets
     in_bounds = label_indices < seq_len
     safe_indices = label_indices.clamp(0, seq_len - 1)
 
-    expanded_ids = input_ids.unsqueeze(1).expand(
-        -1, anchor_positions.shape[1], -1
-    )
+    expanded_ids = input_ids.unsqueeze(1).expand(-1, anchor_positions.shape[1], -1)
     target_ids = torch.gather(expanded_ids, 2, safe_indices)
     expanded_loss_mask = loss_mask.unsqueeze(1).expand_as(expanded_ids)
-    gathered_loss_mask = torch.gather(
-        expanded_loss_mask, 2, safe_indices
-    ).float()
+    gathered_loss_mask = torch.gather(expanded_loss_mask, 2, safe_indices).float()
 
-    positions = torch.arange(
-        block_size, device=input_ids.device
-    ).view(1, 1, -1)
+    positions = torch.arange(block_size, device=input_ids.device).view(1, 1, -1)
     weights = (
         block_keep_mask.unsqueeze(-1).float()
         * in_bounds.float()
@@ -194,9 +180,7 @@ def gather_targets_and_weights(
         * gathered_loss_mask
     )
     if loss_decay_gamma is not None and loss_decay_gamma > 0:
-        decay = torch.exp(
-            -(positions - 1).clamp(min=0).float() / loss_decay_gamma
-        )
+        decay = torch.exp(-(positions - 1).clamp(min=0).float() / loss_decay_gamma)
         weights = weights * decay
     return target_ids, weights
 
@@ -275,12 +259,10 @@ class MatchedObjectiveTrainingModel(nn.Module):
             raise ValueError("proposal/trainable target-layer mismatch")
 
     @staticmethod
-    def _position_ids(
-        anchor_positions: torch.Tensor, block_size: int
-    ) -> torch.Tensor:
-        offsets = torch.arange(
-            block_size, device=anchor_positions.device
-        ).view(1, 1, -1)
+    def _position_ids(anchor_positions: torch.Tensor, block_size: int) -> torch.Tensor:
+        offsets = torch.arange(block_size, device=anchor_positions.device).view(
+            1, 1, -1
+        )
         return (anchor_positions.unsqueeze(-1) + offsets).flatten(1)
 
     def _draft_logits(
@@ -298,9 +280,7 @@ class MatchedObjectiveTrainingModel(nn.Module):
             target_hidden=hidden_states,
             attention_mask=attention_mask,
         )
-        return self.lm_head(output).reshape(
-            batch_size, num_blocks, block_size, -1
-        )
+        return self.lm_head(output).reshape(batch_size, num_blocks, block_size, -1)
 
     @staticmethod
     def _cross_entropy(
@@ -322,9 +302,8 @@ class MatchedObjectiveTrainingModel(nn.Module):
         weights: torch.Tensor,
     ) -> torch.Tensor:
         valid = weights > 0
-        return (
-            ((predictions == target_ids) & valid).sum().float()
-            / (valid.sum() + 1e-6)
+        return ((predictions == target_ids) & valid).sum().float() / (
+            valid.sum() + 1e-6
         )
 
     def forward(
@@ -346,13 +325,11 @@ class MatchedObjectiveTrainingModel(nn.Module):
             rank=rank,
         )
         num_blocks = anchors.shape[1]
-        context_positions = torch.arange(
-            seq_len, device=device
-        ).unsqueeze(0).expand(batch_size, -1)
-        draft_positions = self._position_ids(anchors, self.block_size)
-        full_positions = torch.cat(
-            [context_positions, draft_positions], dim=1
+        context_positions = (
+            torch.arange(seq_len, device=device).unsqueeze(0).expand(batch_size, -1)
         )
+        draft_positions = self._position_ids(anchors, self.block_size)
+        full_positions = torch.cat([context_positions, draft_positions], dim=1)
         attention_mask = create_sdpa_mask(
             anchors,
             keep_mask,
@@ -386,16 +363,15 @@ class MatchedObjectiveTrainingModel(nn.Module):
                 attention_mask,
             )
             proposal_predictions = torch.argmax(proposal_logits, dim=-1)
-            proposal_max_probs = torch.softmax(
-                proposal_logits, dim=-1
-            ).max(dim=-1).values
+            proposal_max_probs = (
+                torch.softmax(proposal_logits, dim=-1).max(dim=-1).values
+            )
             del proposal_logits
 
         valid = weights > 0
         high_conf = (
-            (proposal_max_probs > self.gt_preserve_threshold)
-            & keep_mask.unsqueeze(-1)
-        )
+            proposal_max_probs > self.gt_preserve_threshold
+        ) & keep_mask.unsqueeze(-1)
         overwritten = high_conf & (proposal_predictions != target_ids)
         uses_gt_preserve = self.mode.startswith("gt_")
         if uses_gt_preserve:
@@ -444,33 +420,24 @@ class MatchedObjectiveTrainingModel(nn.Module):
             )
             m2t_loss = self._cross_entropy(m2t_logits, target_ids, weights)
             m2t_predictions = torch.argmax(m2t_logits, dim=-1)
-            m2t_accuracy = self._accuracy(
-                m2t_predictions, target_ids, weights
-            )
+            m2t_accuracy = self._accuracy(m2t_predictions, target_ids, weights)
 
         total_loss = t2t_loss + m2t_loss
         with torch.no_grad():
-            t2t_accuracy = self._accuracy(
-                t2t_predictions, target_ids, weights
-            )
+            t2t_accuracy = self._accuracy(t2t_predictions, target_ids, weights)
             proposal_accuracy = self._accuracy(
                 proposal_predictions, target_ids, weights
             )
             change_rate = (
-                ((t2t_predictions != proposal_predictions) & valid)
-                .sum()
-                .float()
-                / (valid.sum() + 1e-6)
-            )
+                (t2t_predictions != proposal_predictions) & valid
+            ).sum().float() / (valid.sum() + 1e-6)
             gt_fill_rate = (
-                (high_conf & valid).sum().float()
-                / (valid.sum() + 1e-6)
+                (high_conf & valid).sum().float() / (valid.sum() + 1e-6)
                 if uses_gt_preserve
                 else total_loss.new_zeros(())
             )
             gt_overwrite_rate = (
-                (overwritten & valid).sum().float()
-                / (valid.sum() + 1e-6)
+                (overwritten & valid).sum().float() / (valid.sum() + 1e-6)
                 if uses_gt_preserve
                 else total_loss.new_zeros(())
             )
@@ -483,9 +450,7 @@ class MatchedObjectiveTrainingModel(nn.Module):
                     weighted_checksum(anchors, keep_mask),
                     weighted_checksum(
                         proposal_predictions,
-                        keep_mask.unsqueeze(-1).expand_as(
-                            proposal_predictions
-                        ),
+                        keep_mask.unsqueeze(-1).expand_as(proposal_predictions),
                     ),
                     weighted_checksum(quantized_confidence, valid),
                     weighted_checksum(

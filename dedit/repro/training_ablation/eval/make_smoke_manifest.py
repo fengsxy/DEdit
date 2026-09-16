@@ -7,7 +7,6 @@ import hashlib
 import json
 from pathlib import Path
 
-
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "manifests" / "full.json"
 DESTINATION = HERE / "manifests" / "smoke.json"
@@ -24,9 +23,7 @@ def main() -> None:
     ).hexdigest()
     manifest["suites"] = {"gsm8k": suite}
     manifest["max_samples"] = 1
-    manifest["selection"] = (
-        "first full-manifest GSM8K prompt; smoke only"
-    )
+    manifest["selection"] = "first full-manifest GSM8K prompt; smoke only"
     DESTINATION.write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

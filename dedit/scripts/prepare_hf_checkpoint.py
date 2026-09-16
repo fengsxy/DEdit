@@ -9,7 +9,6 @@ import json
 import shutil
 from pathlib import Path
 
-
 REQUIRED = ("config.json", "dflash.py")
 OPTIONAL = ("model.safetensors.index.json",)
 WEIGHT_PATTERNS = ("model.safetensors", "model-*.safetensors")

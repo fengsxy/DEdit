@@ -15,7 +15,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-
 HERE = Path(__file__).resolve().parent
 OUTPUT_STEM = HERE / "window_scaling_three_methods"
 

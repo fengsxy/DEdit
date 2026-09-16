@@ -45,9 +45,7 @@ def build_example(
     offset = int(event["generated_offset"])
     canonical = [
         int(value)
-        for value in row["output_token_ids"][
-            offset + 1 : offset + 1 + COMMON_PROPOSALS
-        ]
+        for value in row["output_token_ids"][offset + 1 : offset + 1 + COMMON_PROPOSALS]
     ]
     if len(canonical) != COMMON_PROPOSALS:
         return None
@@ -72,12 +70,8 @@ def build_example(
     first_rejection = accepted["dedit_p1_common16"]
     if first_rejection >= COMMON_PROPOSALS:
         return None
-    bidir_repair = (
-        accepted["dedit_p2_explicit_bidir_common16"] > first_rejection
-    )
-    causal_repair = (
-        accepted["dedit_p2_causal_common16"] > first_rejection
-    )
+    bidir_repair = accepted["dedit_p2_explicit_bidir_common16"] > first_rejection
+    causal_repair = accepted["dedit_p2_causal_common16"] > first_rejection
     category = classify(bidir_repair, causal_repair)
     score = float(
         abs(
@@ -120,9 +114,7 @@ def collect_examples(
     tokenizer,
     limit_per_category: int,
 ) -> dict[str, list[dict[str, Any]]]:
-    heaps: dict[str, list[tuple[float, int, dict[str, Any]]]] = defaultdict(
-        list
-    )
+    heaps: dict[str, list[tuple[float, int, dict[str, Any]]]] = defaultdict(list)
     serial = 0
     for _, (campaign, suites) in CAMPAIGNS.items():
         for suite in suites:
@@ -163,10 +155,7 @@ def write_markdown(
             accepted = row["accepted_proposals"]
             lines.extend(
                 [
-                    (
-                        f"### {index}. {row['suite']} round "
-                        f"{row['round_index']}"
-                    ),
+                    (f"### {index}. {row['suite']} round " f"{row['round_index']}"),
                     "",
                     (
                         f"First rejection: `{row['first_rejection']}`; "
@@ -181,21 +170,14 @@ def write_markdown(
                     "```text",
                     f"Context: {row['context_tail']}",
                     f"Target:  {row['canonical']['text']}",
-                    (
-                        "P1:      "
-                        + row["proposals"]["dedit_p1_common16"]["text"]
-                    ),
+                    ("P1:      " + row["proposals"]["dedit_p1_common16"]["text"]),
                     (
                         "P2 BI:   "
-                        + row["proposals"][
-                            "dedit_p2_explicit_bidir_common16"
-                        ]["text"]
+                        + row["proposals"]["dedit_p2_explicit_bidir_common16"]["text"]
                     ),
                     (
                         "P2 C:    "
-                        + row["proposals"][
-                            "dedit_p2_causal_common16"
-                        ]["text"]
+                        + row["proposals"]["dedit_p2_causal_common16"]["text"]
                     ),
                     (
                         "P3 BI:   "
@@ -205,9 +187,7 @@ def write_markdown(
                     ),
                     (
                         "P3 C:    "
-                        + row["proposals"][
-                            "dedit_p3_causal_recursive_common16"
-                        ]["text"]
+                        + row["proposals"]["dedit_p3_causal_recursive_common16"]["text"]
                     ),
                     "```",
                     "",

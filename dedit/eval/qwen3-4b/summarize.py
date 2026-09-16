@@ -9,7 +9,6 @@ import json
 import statistics
 from pathlib import Path
 
-
 HERE = Path(__file__).resolve().parent
 SUITES = [
     "gsm8k",
@@ -59,17 +58,10 @@ def metrics_from_rows(rows: list[dict]) -> dict:
         for row in rows
     ]
     accepted = sum(
-        int(value) - 1
-        for row in rows
-        for value in row["acceptance_lengths"]
+        int(value) - 1 for row in rows for value in row["acceptance_lengths"]
     )
-    proposed = sum(
-        int(row["k_draft"]) * len(row["acceptance_lengths"])
-        for row in rows
-    )
-    baseline_tpot = statistics.mean(
-        float(row["baseline_tpot_s"]) for row in rows
-    )
+    proposed = sum(int(row["k_draft"]) * len(row["acceptance_lengths"]) for row in rows)
+    baseline_tpot = statistics.mean(float(row["baseline_tpot_s"]) for row in rows)
     spec_tpot = statistics.mean(float(row["spec_tpot_s"]) for row in rows)
     return {
         "responses": len(rows),
@@ -80,13 +72,11 @@ def metrics_from_rows(rows: list[dict]) -> dict:
         "spec_tok_s": 1.0 / spec_tpot,
         "speedup": baseline_tpot / spec_tpot,
         "exact_match_rate": statistics.mean(
-            1.0 if row["output_matches_baseline"] else 0.0
-            for row in rows
+            1.0 if row["output_matches_baseline"] else 0.0 for row in rows
         ),
         "ms_per_step": 1000.0
         * sum(
-            float(row["spec_tpot_s"]) * int(row["spec_output_tokens"])
-            for row in rows
+            float(row["spec_tpot_s"]) * int(row["spec_output_tokens"]) for row in rows
         )
         / sum(int(row["target_verifications"]) for row in rows),
     }
@@ -104,25 +94,18 @@ def compare_metrics(candidate: dict, reference: dict) -> dict:
         "delta_tau": candidate["tau"] - reference["tau"],
         "relative_tau": candidate["tau"] / reference["tau"] - 1.0,
         "acceptance_rate_pp": 100.0
-        * (
-            candidate["draft_acceptance_rate"]
-            - reference["draft_acceptance_rate"]
-        ),
+        * (candidate["draft_acceptance_rate"] - reference["draft_acceptance_rate"]),
         "relative_spec_tok_s": (
             candidate["spec_tok_s"] / reference["spec_tok_s"] - 1.0
         ),
-        "relative_speedup": (
-            candidate["speedup"] / reference["speedup"] - 1.0
-        ),
+        "relative_speedup": (candidate["speedup"] / reference["speedup"] - 1.0),
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-root", type=Path, required=True)
-    parser.add_argument(
-        "--run-kind", choices=["screen", "full"], required=True
-    )
+    parser.add_argument("--run-kind", choices=["screen", "full"], required=True)
     args = parser.parse_args()
 
     models = read_json(HERE / "models.json")
@@ -131,8 +114,7 @@ def main() -> None:
     replicates = [None] if args.run_kind == "screen" else ["a", "b"]
     suite_metrics = {}
     replicate_inputs = {
-        passes: {replicate: [] for replicate in ("a", "b")}
-        for passes in PASSES
+        passes: {replicate: [] for replicate in ("a", "b")} for passes in PASSES
     }
     result_files = []
     pair_results = []
@@ -171,10 +153,7 @@ def main() -> None:
                 current_rows = read_rows(raw)
                 if any(
                     bool(row["output_matches_baseline"])
-                    != (
-                        row["spec_output_sha256"]
-                        == row["baseline_output_sha256"]
-                    )
+                    != (row["spec_output_sha256"] == row["baseline_output_sha256"])
                     for row in current_rows
                 ):
                     raise RuntimeError(
@@ -207,11 +186,7 @@ def main() -> None:
                 result_files.append(path)
         else:
             for passes in PASSES:
-                path = (
-                    suite_dir
-                    / "comparisons"
-                    / f"pass{passes}_b_vs_a.json"
-                )
+                path = suite_dir / "comparisons" / f"pass{passes}_b_vs_a.json"
                 pair_results.append(read_json(path))
                 result_files.append(path)
             for replicate in ("a", "b"):
@@ -219,10 +194,7 @@ def main() -> None:
                     path = (
                         suite_dir
                         / "comparisons"
-                        / (
-                            f"pass{candidate}_vs_pass{reference}_"
-                            f"{replicate}.json"
-                        )
+                        / (f"pass{candidate}_vs_pass{reference}_" f"{replicate}.json")
                     )
                     pair_results.append(read_json(path))
                     result_files.append(path)
@@ -325,12 +297,8 @@ def main() -> None:
         "all_inputs_and_outputs_match": output_parity,
     }
 
-    json_name = (
-        "screen_summary.json" if args.run_kind == "screen" else "summary.json"
-    )
-    md_name = (
-        "screen_summary.md" if args.run_kind == "screen" else "summary.md"
-    )
+    json_name = "screen_summary.json" if args.run_kind == "screen" else "summary.json"
+    md_name = "screen_summary.md" if args.run_kind == "screen" else "summary.md"
     json_path = args.output_root / json_name
     json_path.write_text(
         json.dumps(result, indent=2, sort_keys=True) + "\n",
@@ -400,16 +368,11 @@ def main() -> None:
     result_files.append(md_path)
 
     manifest_name = (
-        "SCREEN_RESULTS.sha256"
-        if args.run_kind == "screen"
-        else "RESULTS.sha256"
+        "SCREEN_RESULTS.sha256" if args.run_kind == "screen" else "RESULTS.sha256"
     )
     manifest_path = args.output_root / manifest_name
     manifest_path.write_text(
-        "".join(
-            f"{sha256_file(path)}  {path}\n"
-            for path in sorted(set(result_files))
-        ),
+        "".join(f"{sha256_file(path)}  {path}\n" for path in sorted(set(result_files))),
         encoding="utf-8",
     )
     print(json.dumps(result, sort_keys=True))

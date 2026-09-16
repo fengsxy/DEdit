@@ -8,10 +8,9 @@ import shutil
 from pathlib import Path
 
 import torch
+from checkpoint_dflash import DFlashDraftModel
 from safetensors.torch import save_file
 from transformers import AutoConfig
-
-from checkpoint_dflash import DFlashDraftModel
 
 
 def sha256_file(path):
@@ -38,15 +37,12 @@ def main():
     if (
         payload["num_hidden_layers"] != 5
         or payload["block_size"] != 16
-        or payload["dflash_config"]["target_layer_ids"]
-        != [1, 9, 17, 25, 33]
+        or payload["dflash_config"]["target_layer_ids"] != [1, 9, 17, 25, 33]
     ):
         raise RuntimeError("unexpected 5L B16 editor config")
 
     torch.manual_seed(args.seed)
-    config = AutoConfig.from_pretrained(
-        config_path, trust_remote_code=True
-    )
+    config = AutoConfig.from_pretrained(config_path, trust_remote_code=True)
     model = DFlashDraftModel(config).to(dtype=torch.bfloat16)
     state = {
         name: tensor.detach().cpu().contiguous()
@@ -56,9 +52,7 @@ def main():
     if len(state) != 58:
         raise RuntimeError(f"expected 58 editor tensors, got {len(state)}")
     if parameter_count != 537_427_200:
-        raise RuntimeError(
-            f"expected 537427200 parameters, got {parameter_count}"
-        )
+        raise RuntimeError(f"expected 537427200 parameters, got {parameter_count}")
 
     dflash_dir = output_root / "dflash_b16"
     dflash_dir.mkdir(parents=True)
@@ -87,9 +81,7 @@ def main():
             "sha256": sha256_file(config_path),
             "block_size": payload["block_size"],
             "num_hidden_layers": payload["num_hidden_layers"],
-            "target_layer_ids": payload["dflash_config"][
-                "target_layer_ids"
-            ],
+            "target_layer_ids": payload["dflash_config"]["target_layer_ids"],
         },
     }
     text = json.dumps(metadata, indent=2) + "\n"

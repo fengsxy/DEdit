@@ -30,14 +30,10 @@ def main() -> None:
 
     manifest = load_json(args.manifest)
     method_payload = load_json(args.methods)
-    method_by_id = {
-        method["id"]: method for method in method_payload["methods"]
-    }
+    method_by_id = {method["id"]: method for method in method_payload["methods"]}
     method = method_by_id[args.model]
     suite = manifest["suites"][args.suite]
-    expected_responses = sum(
-        len(prompt["turns"]) for prompt in suite["prompts"]
-    )
+    expected_responses = sum(len(prompt["turns"]) for prompt in suite["prompts"])
     expect_graph = args.graph == "true"
 
     rows = load_rows(args.output)
@@ -105,13 +101,9 @@ def main() -> None:
         if not acceptance or len(pass1) != len(acceptance):
             raise RuntimeError(f"{args.output} row {index}: bad pass lengths")
         if any(not 1 <= int(value) <= 16 for value in acceptance + pass1):
-            raise RuntimeError(
-                f"{args.output} row {index}: acceptance outside [1, 16]"
-            )
+            raise RuntimeError(f"{args.output} row {index}: acceptance outside [1, 16]")
         if int(row["target_verifications"]) != len(acceptance):
-            raise RuntimeError(
-                f"{args.output} row {index}: verifier count mismatch"
-            )
+            raise RuntimeError(f"{args.output} row {index}: verifier count mismatch")
     if actual_keys != expected_keys:
         raise RuntimeError(f"{args.output}: response-key multiset mismatch")
 

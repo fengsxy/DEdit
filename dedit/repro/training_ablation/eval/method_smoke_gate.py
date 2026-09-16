@@ -8,7 +8,6 @@ import hashlib
 import json
 from pathlib import Path
 
-
 METHODS = {
     "m2ce_full",
     "m2ce_minus_joint",
@@ -55,9 +54,7 @@ def expected_gate(method: str, branch: Path, editor_record: Path) -> dict:
             raise RuntimeError(f"{branch}: {label} graph flag drift")
         if not row["output_matches_baseline"]:
             raise RuntimeError(f"{branch}: {label} target output mismatch")
-        if int(row["target_verifications"]) != len(
-            row["acceptance_lengths"]
-        ):
+        if int(row["target_verifications"]) != len(row["acceptance_lengths"]):
             raise RuntimeError(f"{branch}: {label} verifier count mismatch")
     if (
         comparison["responses"],
@@ -107,9 +104,7 @@ def verify_gate(path: Path, method: str) -> dict:
         "decode_mode": "pass2",
         "block_size": 16,
         "k_draft": 15,
-        "graph_scope": (
-            "frozen 5L proposal + separate 5L editor + token-canvas glue"
-        ),
+        "graph_scope": ("frozen 5L proposal + separate 5L editor + token-canvas glue"),
         "target_verifications_per_round": 1,
     }
     if gate.get("status") != "smoke-passed":
@@ -146,9 +141,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "finalize":
-        gate = expected_gate(
-            args.method, args.branch, args.editor_hash_record
-        )
+        gate = expected_gate(args.method, args.branch, args.editor_hash_record)
         if args.out.exists():
             if read_json(args.out) != gate:
                 raise RuntimeError(f"{args.out}: existing gate drift")

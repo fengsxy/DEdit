@@ -16,7 +16,8 @@ from pathlib import Path
 import torch
 import torch.distributed as dist
 from accelerate.utils import set_seed
-from datasets import load_dataset
+from checkpoint_dflash import DFlashDraftModel
+from matched_objective import MatchedObjectiveTrainingModel
 from safetensors.torch import load_file
 from torch.distributed.fsdp import BackwardPrefetch
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
@@ -25,8 +26,7 @@ from torch.distributed.fsdp.wrap import transformer_auto_wrap_policy
 from tqdm import tqdm
 from transformers import AutoConfig, AutoTokenizer
 
-from checkpoint_dflash import DFlashDraftModel
-from matched_objective import MatchedObjectiveTrainingModel
+from datasets import load_dataset
 from specforge.args import SGLangBackendArgs, TrackerArgs
 from specforge.data import build_eagle3_dataset, prepare_dp_dataloaders
 from specforge.distributed import destroy_distributed, get_dp_group, init_distributed
@@ -34,8 +34,12 @@ from specforge.modeling.target.dflash_target_model import get_dflash_target_mode
 from specforge.modeling.target.target_utils import TargetEmbeddingsAndHead
 from specforge.optimizer import BF16Optimizer
 from specforge.tracker import create_tracker
-from specforge.utils import get_last_checkpoint, get_local_device, print_on_rank0
-from specforge.utils import print_with_rank
+from specforge.utils import (
+    get_last_checkpoint,
+    get_local_device,
+    print_on_rank0,
+    print_with_rank,
+)
 
 
 def parse_args():
@@ -117,11 +121,7 @@ def parse_args():
 
 
 def parse_save_steps(raw_value):
-    values = {
-        int(value.strip())
-        for value in raw_value.split(",")
-        if value.strip()
-    }
+    values = {int(value.strip()) for value in raw_value.split(",") if value.strip()}
     if not values or min(values) <= 0:
         raise ValueError("--save-steps must contain positive integers")
     return values
@@ -154,8 +154,7 @@ def build_models(args):
         target_kwargs = SGLangBackendArgs.from_args(args).to_kwargs()
 
     print_on_rank0(
-        f"Loading target {args.target_model_path} via "
-        f"{args.target_model_backend}"
+        f"Loading target {args.target_model_path} via " f"{args.target_model_backend}"
     )
     target_model = get_dflash_target_model(
         pretrained_model_name_or_path=args.target_model_path,
@@ -166,9 +165,7 @@ def build_models(args):
         **target_kwargs,
     )
 
-    print_on_rank0(
-        f"Loading frozen proposal model from {args.proposal_model_path}"
-    )
+    print_on_rank0(f"Loading frozen proposal model from {args.proposal_model_path}")
     proposal = load_draft(
         args.draft_config_path,
         args.proposal_model_path,
@@ -177,9 +174,7 @@ def build_models(args):
     ).eval()
     proposal.requires_grad_(False)
 
-    print_on_rank0(
-        f"Loading trainable step-0 state from {args.trainable_init_path}"
-    )
+    print_on_rank0(f"Loading trainable step-0 state from {args.trainable_init_path}")
     trainable = load_draft(
         args.draft_config_path,
         args.trainable_init_path,
@@ -226,12 +221,8 @@ def build_dataloader(args, tokenizer):
         num_proc=args.build_dataset_num_proc,
     )
     original_size = len(dataset)
-    dataset = dataset.filter(
-        lambda row: row["loss_mask"].sum() >= 2 * args.block_size
-    )
-    print_on_rank0(
-        f"Filtered train dataset: {original_size} -> {len(dataset)} samples"
-    )
+    dataset = dataset.filter(lambda row: row["loss_mask"].sum() >= 2 * args.block_size)
+    print_on_rank0(f"Filtered train dataset: {original_size} -> {len(dataset)} samples")
     return prepare_dp_dataloaders(
         dataset,
         args.batch_size,
@@ -249,10 +240,7 @@ def save_checkpoint(
     trainable_model,
     optimizer,
 ):
-    save_dir = (
-        Path(args.output_dir)
-        / f"epoch_{completed_epoch}_step_{global_step}"
-    )
+    save_dir = Path(args.output_dir) / f"epoch_{completed_epoch}_step_{global_step}"
     if dist.get_rank() == 0:
         save_dir.mkdir(parents=True, exist_ok=False)
     dist.barrier()
@@ -268,9 +256,7 @@ def save_checkpoint(
     if set(trainable_state) != expected_keys:
         missing = sorted(expected_keys - set(trainable_state))[:10]
         extra = sorted(set(trainable_state) - expected_keys)[:10]
-        raise RuntimeError(
-            f"checkpoint key mismatch missing={missing} extra={extra}"
-        )
+        raise RuntimeError(f"checkpoint key mismatch missing={missing} extra={extra}")
 
     if dist.get_rank() == 0:
         torch.save(
@@ -288,9 +274,7 @@ def save_checkpoint(
             },
             save_dir / "training_state.pt",
         )
-        trainable_model.save_pretrained(
-            save_dir, state_dict=trainable_state
-        )
+        trainable_model.save_pretrained(save_dir, state_dict=trainable_state)
         modeling_source = Path(__file__).with_name("checkpoint_dflash.py")
         shutil.copy2(modeling_source, save_dir / "dflash.py")
         print_on_rank0(f"Saved checkpoint to {save_dir}")
@@ -316,9 +300,7 @@ def log_metrics(
         "gt_fill_rate",
         "gt_overwrite_rate",
     )
-    metrics = {
-        f"train/{name}": value for name, value in zip(names, values)
-    }
+    metrics = {f"train/{name}": value for name, value in zip(names, values)}
     metrics["train/lr"] = optimizer.get_learning_rate()
     record = {
         "mode": args.mode,
@@ -374,17 +356,14 @@ def main():
     init_distributed(timeout=args.dist_timeout, tp_size=args.tp_size)
     print_with_rank("Initialized distributed")
     world_size = dist.get_world_size()
-    global_batch = (
-        world_size * args.batch_size * args.accumulation_steps
-    )
+    global_batch = world_size * args.batch_size * args.accumulation_steps
     if world_size != args.expected_world_size:
         raise RuntimeError(
             f"world size {world_size} != expected {args.expected_world_size}"
         )
     if global_batch != args.expected_global_batch:
         raise RuntimeError(
-            f"global batch {global_batch} != "
-            f"expected {args.expected_global_batch}"
+            f"global batch {global_batch} != " f"expected {args.expected_global_batch}"
         )
 
     last_checkpoint = None
@@ -399,29 +378,21 @@ def main():
                 weights_only=False,
             )
             if resume_state["mode"] != args.mode:
-                raise RuntimeError(
-                    f"resume mode {resume_state['mode']} != {args.mode}"
-                )
+                raise RuntimeError(f"resume mode {resume_state['mode']} != {args.mode}")
             print_on_rank0(f"Resuming from {last_checkpoint}")
 
     target_model, proposal_model, trainable_model = build_models(args)
     tokenizer = AutoTokenizer.from_pretrained(
         args.target_model_path, local_files_only=True
     )
-    if int(trainable_model.mask_token_id) != int(
-        proposal_model.mask_token_id
-    ):
+    if int(trainable_model.mask_token_id) != int(proposal_model.mask_token_id):
         raise RuntimeError("proposal/trainable mask-token mismatch")
 
     train_dataloader = build_dataloader(args, tokenizer)
-    steps_per_epoch = math.ceil(
-        len(train_dataloader) / args.accumulation_steps
-    )
+    steps_per_epoch = math.ceil(len(train_dataloader) / args.accumulation_steps)
     available_steps = args.num_epochs * steps_per_epoch
     total_steps = (
-        min(available_steps, args.max_steps)
-        if args.max_steps > 0
-        else available_steps
+        min(available_steps, args.max_steps) if args.max_steps > 0 else available_steps
     )
     if total_steps != args.expected_total_steps:
         raise RuntimeError(
@@ -432,9 +403,7 @@ def main():
     if max(save_steps) > total_steps:
         raise RuntimeError("a save step exceeds total training steps")
     if any(step % steps_per_epoch != 0 for step in save_steps):
-        raise RuntimeError(
-            "all frozen gate checkpoints must be exact epoch boundaries"
-        )
+        raise RuntimeError("all frozen gate checkpoints must be exact epoch boundaries")
     print_on_rank0(
         f"Training plan: mode={args.mode}, "
         f"steps_per_epoch={steps_per_epoch}, total_steps={total_steps}, "
@@ -501,9 +470,7 @@ def main():
         start_epoch = int(resume_state["completed_epoch"])
         global_step = int(resume_state["global_step"])
         if global_step != start_epoch * steps_per_epoch:
-            raise RuntimeError(
-                "resume checkpoint is not an exact epoch boundary"
-            )
+            raise RuntimeError("resume checkpoint is not an exact epoch boundary")
         print_on_rank0(
             f"Restored optimizer at completed_epoch={start_epoch}, "
             f"step={global_step}"
@@ -529,16 +496,12 @@ def main():
                 break
             global_step += 1
             input_ids = data["input_ids"].to(device, non_blocking=True)
-            attention_mask = data["attention_mask"].to(
-                device, non_blocking=True
-            )
+            attention_mask = data["attention_mask"].to(device, non_blocking=True)
             loss_mask = data["loss_mask"].to(device, non_blocking=True)
             target_output = target_model.generate_dflash_data(
                 input_ids, attention_mask, loss_mask
             )
-            hidden_states = target_output.hidden_states.to(
-                device, non_blocking=True
-            )
+            hidden_states = target_output.hidden_states.to(device, non_blocking=True)
             outputs = model(
                 input_ids=input_ids,
                 hidden_states=hidden_states,
@@ -611,9 +574,7 @@ def main():
                 last_saved_step = global_step
 
     if global_step != total_steps:
-        raise RuntimeError(
-            f"training stopped at {global_step}, expected {total_steps}"
-        )
+        raise RuntimeError(f"training stopped at {global_step}, expected {total_steps}")
     if total_steps not in save_steps or last_saved_step != total_steps:
         completed_epoch = global_step // steps_per_epoch
         save_checkpoint(

@@ -6,7 +6,6 @@ import json
 import math
 from pathlib import Path
 
-
 MODES = (
     "t2t_only",
     "joint_fixed",
@@ -64,9 +63,7 @@ def main():
     expected_steps = [
         int(value) for value in args.expected_steps.split(",") if value.strip()
     ]
-    rows_by_mode = {
-        mode: load_rows(getattr(args, mode), mode) for mode in MODES
-    }
+    rows_by_mode = {mode: load_rows(getattr(args, mode), mode) for mode in MODES}
     for mode, rows in rows_by_mode.items():
         if sorted(rows) != sorted(expected_steps):
             raise RuntimeError(
@@ -82,9 +79,7 @@ def main():
         for mode, row in rows.items():
             for field in COMMON_TRAJECTORY_FIELDS:
                 if row["trajectory"][field] != reference["trajectory"][field]:
-                    raise RuntimeError(
-                        f"step {step}: {field} differs for {mode}"
-                    )
+                    raise RuntimeError(f"step {step}: {field} differs for {mode}")
             if row["train/lr"] != reference["train/lr"]:
                 raise RuntimeError(f"step {step}: LR differs for {mode}")
 
@@ -141,9 +136,7 @@ def main():
             if not 0 < fill <= 1:
                 raise RuntimeError(f"step {step}: invalid GT fill for {mode}")
             if not 0 <= overwrite <= fill:
-                raise RuntimeError(
-                    f"step {step}: invalid GT overwrite for {mode}"
-                )
+                raise RuntimeError(f"step {step}: invalid GT overwrite for {mode}")
 
     print(
         json.dumps(

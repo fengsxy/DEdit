@@ -21,15 +21,11 @@ class StaticDraftCache:
     ) -> None:
         self.max_len = max_len
         self.k = [
-            torch.zeros(
-                1, kv_heads, max_len, head_dim, dtype=dtype, device=device
-            )
+            torch.zeros(1, kv_heads, max_len, head_dim, dtype=dtype, device=device)
             for _ in range(n_layers)
         ]
         self.v = [
-            torch.zeros(
-                1, kv_heads, max_len, head_dim, dtype=dtype, device=device
-            )
+            torch.zeros(1, kv_heads, max_len, head_dim, dtype=dtype, device=device)
             for _ in range(n_layers)
         ]
         self._len = 0
@@ -101,9 +97,7 @@ class GraphedCrossPair:
         self.drafter_cache = make_cache(drafter)
         self.editor_cache = make_cache(editor)
         target_width = target.config.hidden_size
-        self.target_hidden_width = (
-            len(drafter.target_layer_ids) * target_width
-        )
+        self.target_hidden_width = len(drafter.target_layer_ids) * target_width
         self.mask = torch.zeros(
             1,
             1,
@@ -127,12 +121,8 @@ class GraphedCrossPair:
             cache_position=bucket["cache_position"],
             is_causal=False,
         )
-        pass1 = self.head(
-            draft_hidden[:, 1 - self.block_size :, :]
-        ).argmax(dim=-1)
-        editor_block = torch.cat(
-            [bucket["block"][:, :1], pass1], dim=1
-        )
+        pass1 = self.head(draft_hidden[:, 1 - self.block_size :, :]).argmax(dim=-1)
+        editor_block = torch.cat([bucket["block"][:, :1], pass1], dim=1)
         editor_hidden = self.editor(
             target_hidden=bucket["target_hidden"],
             noise_embedding=self.embed(editor_block),
@@ -143,9 +133,7 @@ class GraphedCrossPair:
             cache_position=bucket["cache_position"],
             is_causal=False,
         )
-        final = self.head(
-            editor_hidden[:, 1 - self.block_size :, :]
-        ).argmax(dim=-1)
+        final = self.head(editor_hidden[:, 1 - self.block_size :, :]).argmax(dim=-1)
         bucket["pass1"].copy_(pass1)
         bucket["final"].copy_(final)
 
@@ -169,12 +157,8 @@ class GraphedCrossPair:
                 dtype=torch.long,
                 device=self.device,
             ),
-            "position_ids": torch.zeros(
-                1, span, dtype=torch.long, device=self.device
-            ),
-            "cache_position": torch.zeros(
-                span, dtype=torch.long, device=self.device
-            ),
+            "position_ids": torch.zeros(1, span, dtype=torch.long, device=self.device),
+            "cache_position": torch.zeros(span, dtype=torch.long, device=self.device),
             "pass1": torch.zeros(
                 1,
                 self.block_size - 1,
@@ -213,9 +197,7 @@ class GraphedCrossPair:
         bucket = self._bucket(context_width)
         lower = start - context_width
         span = context_width + self.block_size
-        positions = torch.arange(
-            lower, lower + span, device=self.device
-        )
+        positions = torch.arange(lower, lower + span, device=self.device)
 
         bucket["target_hidden"].copy_(target_hidden)
         bucket["block"].copy_(block_ids)
@@ -230,9 +212,7 @@ class GraphedCrossPair:
 def _first_stop_position(token_ids, stop_token_ids):
     if not stop_token_ids:
         return None
-    stop = torch.tensor(
-        stop_token_ids, dtype=token_ids.dtype, device=token_ids.device
-    )
+    stop = torch.tensor(stop_token_ids, dtype=token_ids.dtype, device=token_ids.device)
     positions = torch.isin(token_ids, stop).nonzero(as_tuple=True)[0]
     return int(positions[0].item()) if positions.numel() else None
 
@@ -269,9 +249,7 @@ def cross_pair_generate_eager(
         dtype=torch.long,
         device=target.device,
     )
-    position_ids = torch.arange(
-        output_ids.shape[1], device=target.device
-    ).unsqueeze(0)
+    position_ids = torch.arange(output_ids.shape[1], device=target.device).unsqueeze(0)
     target_cache = public_model.DynamicCache()
     drafter_cache = public_model.DynamicCache()
     editor_cache = public_model.DynamicCache()
@@ -289,12 +267,8 @@ def cross_pair_generate_eager(
     output_ids[:, input_length : input_length + 1] = sample(
         target_output.logits, temperature
     )
-    target_hidden = extract(
-        target_output.hidden_states, drafter.target_layer_ids
-    )
-    time_to_first_token = (
-        cuda_time() - prefill_start if return_stats else None
-    )
+    target_hidden = extract(target_output.hidden_states, drafter.target_layer_ids)
+    time_to_first_token = cuda_time() - prefill_start if return_stats else None
 
     decode_start = cuda_time() if return_stats else None
     draft_prefill = True
@@ -320,9 +294,7 @@ def cross_pair_generate_eager(
             is_causal=False,
         )
         pass1_predictions = sample(
-            target.lm_head(
-                draft_hidden[:, 1 - block_size :, :]
-            ),
+            target.lm_head(draft_hidden[:, 1 - block_size :, :]),
             temperature,
         )
 
@@ -331,9 +303,7 @@ def cross_pair_generate_eager(
             if return_stats:
                 decode_start = cuda_time()
 
-        editor_block = torch.cat(
-            [block[:, :1], pass1_predictions], dim=1
-        )
+        editor_block = torch.cat([block[:, :1], pass1_predictions], dim=1)
         editor_before = editor_cache.get_seq_length()
         editor_positions = torch.arange(
             editor_before,
@@ -349,9 +319,7 @@ def cross_pair_generate_eager(
             is_causal=False,
         )
         final_predictions = sample(
-            target.lm_head(
-                editor_hidden[:, 1 - block_size :, :]
-            ),
+            target.lm_head(editor_hidden[:, 1 - block_size :, :]),
             temperature,
         )
 
@@ -369,31 +337,21 @@ def cross_pair_generate_eager(
         posterior = sample(verified.logits, temperature)
         target_draft = posterior[:, :-1]
         pass1_accepted = int(
-            (pass1_predictions == target_draft)
-            .cumprod(dim=1)
-            .sum(dim=1)[0]
-            .item()
+            (pass1_predictions == target_draft).cumprod(dim=1).sum(dim=1)[0].item()
         )
         accepted = int(
-            (final_predictions == target_draft)
-            .cumprod(dim=1)
-            .sum(dim=1)[0]
-            .item()
+            (final_predictions == target_draft).cumprod(dim=1).sum(dim=1)[0].item()
         )
 
         natural_emitted = accepted + 1
         emitted = min(natural_emitted, max_length - start)
-        stop_position = _first_stop_position(
-            block[0, :emitted], stop_token_ids
-        )
+        stop_position = _first_stop_position(block[0, :emitted], stop_token_ids)
         if stop_position is not None:
             emitted = stop_position + 1
 
         output_ids[:, start : start + emitted] = block[:, :emitted]
         acceptance_lengths.append(emitted)
-        pass1_acceptance_lengths.append(
-            min(pass1_accepted + 1, emitted)
-        )
+        pass1_acceptance_lengths.append(min(pass1_accepted + 1, emitted))
         start += emitted
         target_cache.crop(start)
 
@@ -401,9 +359,9 @@ def cross_pair_generate_eager(
             break
 
         output_ids[:, start] = posterior[:, accepted]
-        target_hidden = extract(
-            verified.hidden_states, drafter.target_layer_ids
-        )[:, :emitted, :]
+        target_hidden = extract(verified.hidden_states, drafter.target_layer_ids)[
+            :, :emitted, :
+        ]
 
     output_ids = output_ids[:, :start]
     if not return_stats:
@@ -416,9 +374,7 @@ def cross_pair_generate_eager(
         num_input_tokens=input_length,
         num_output_tokens=output_tokens,
         time_to_first_token=time_to_first_token,
-        time_per_output_token=(
-            decode_time / output_tokens if output_tokens else 0.0
-        ),
+        time_per_output_token=(decode_time / output_tokens if output_tokens else 0.0),
         acceptance_lengths=acceptance_lengths,
         pass1_acceptance_lengths=pass1_acceptance_lengths,
         num_draft_passes=2,
@@ -461,9 +417,7 @@ def cross_pair_generate_graphed(
         dtype=torch.long,
         device=target.device,
     )
-    position_ids = torch.arange(
-        output_ids.shape[1], device=target.device
-    ).unsqueeze(0)
+    position_ids = torch.arange(output_ids.shape[1], device=target.device).unsqueeze(0)
     target_cache = public_model.DynamicCache()
     graph.drafter_cache.crop(0)
     graph.editor_cache.crop(0)
@@ -481,12 +435,8 @@ def cross_pair_generate_graphed(
     output_ids[:, input_length : input_length + 1] = sample(
         target_output.logits, temperature
     )
-    target_hidden = extract(
-        target_output.hidden_states, drafter.target_layer_ids
-    )
-    time_to_first_token = (
-        cuda_time() - prefill_start if return_stats else None
-    )
+    target_hidden = extract(target_output.hidden_states, drafter.target_layer_ids)
+    time_to_first_token = cuda_time() - prefill_start if return_stats else None
 
     decode_start = cuda_time() if return_stats else None
     draft_prefill = True
@@ -522,9 +472,7 @@ def cross_pair_generate_graphed(
                 is_causal=False,
             )
             pass1_predictions = sample(
-                target.lm_head(
-                    draft_hidden[:, 1 - block_size :, :]
-                ),
+                target.lm_head(draft_hidden[:, 1 - block_size :, :]),
                 temperature,
             )
 
@@ -533,9 +481,7 @@ def cross_pair_generate_graphed(
                 if return_stats:
                     decode_start = cuda_time()
 
-            editor_block = torch.cat(
-                [block[:, :1], pass1_predictions], dim=1
-            )
+            editor_block = torch.cat([block[:, :1], pass1_predictions], dim=1)
             editor_before = graph.editor_cache.get_seq_length()
             editor_positions = torch.arange(
                 editor_before,
@@ -553,9 +499,7 @@ def cross_pair_generate_graphed(
                 is_causal=False,
             )
             final_predictions = sample(
-                target.lm_head(
-                    editor_hidden[:, 1 - block_size :, :]
-                ),
+                target.lm_head(editor_hidden[:, 1 - block_size :, :]),
                 temperature,
             )
 
@@ -573,31 +517,21 @@ def cross_pair_generate_graphed(
         posterior = sample(verified.logits, temperature)
         target_draft = posterior[:, :-1]
         pass1_accepted = int(
-            (pass1_predictions == target_draft)
-            .cumprod(dim=1)
-            .sum(dim=1)[0]
-            .item()
+            (pass1_predictions == target_draft).cumprod(dim=1).sum(dim=1)[0].item()
         )
         accepted = int(
-            (final_predictions == target_draft)
-            .cumprod(dim=1)
-            .sum(dim=1)[0]
-            .item()
+            (final_predictions == target_draft).cumprod(dim=1).sum(dim=1)[0].item()
         )
 
         natural_emitted = accepted + 1
         emitted = min(natural_emitted, max_length - start)
-        stop_position = _first_stop_position(
-            block[0, :emitted], stop_token_ids
-        )
+        stop_position = _first_stop_position(block[0, :emitted], stop_token_ids)
         if stop_position is not None:
             emitted = stop_position + 1
 
         output_ids[:, start : start + emitted] = block[:, :emitted]
         acceptance_lengths.append(emitted)
-        pass1_acceptance_lengths.append(
-            min(pass1_accepted + 1, emitted)
-        )
+        pass1_acceptance_lengths.append(min(pass1_accepted + 1, emitted))
         start += emitted
         target_cache.crop(start)
 
@@ -605,9 +539,9 @@ def cross_pair_generate_graphed(
             break
 
         output_ids[:, start] = posterior[:, accepted]
-        target_hidden = extract(
-            verified.hidden_states, drafter.target_layer_ids
-        )[:, :emitted, :]
+        target_hidden = extract(verified.hidden_states, drafter.target_layer_ids)[
+            :, :emitted, :
+        ]
 
     output_ids = output_ids[:, :start]
     if not return_stats:
@@ -620,9 +554,7 @@ def cross_pair_generate_graphed(
         num_input_tokens=input_length,
         num_output_tokens=output_tokens,
         time_to_first_token=time_to_first_token,
-        time_per_output_token=(
-            decode_time / output_tokens if output_tokens else 0.0
-        ),
+        time_per_output_token=(decode_time / output_tokens if output_tokens else 0.0),
         acceptance_lengths=acceptance_lengths,
         pass1_acceptance_lengths=pass1_acceptance_lengths,
         num_draft_passes=2,

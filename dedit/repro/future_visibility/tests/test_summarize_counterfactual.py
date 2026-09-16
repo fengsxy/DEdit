@@ -4,7 +4,6 @@ import sys
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -36,21 +35,13 @@ class CompactRoundTest(unittest.TestCase):
             "generated_offset": 0,
             "arms": {
                 "dedit_p1_common16": {"proposal_ids": p1},
-                "domino_causal_common16": {
-                    "proposal_ids": proposal(canonical, 4)
-                },
-                "dedit_p2_common16": {
-                    "proposal_ids": proposal(canonical, 6)
-                },
+                "domino_causal_common16": {"proposal_ids": proposal(canonical, 4)},
+                "dedit_p2_common16": {"proposal_ids": proposal(canonical, 6)},
                 "dedit_p2_explicit_bidir_common16": {
                     "proposal_ids": proposal(canonical, 6)
                 },
-                "dedit_p2_causal_common16": {
-                    "proposal_ids": proposal(canonical, 2)
-                },
-                "dedit_p3_common16": {
-                    "proposal_ids": proposal(canonical, 7)
-                },
+                "dedit_p2_causal_common16": {"proposal_ids": proposal(canonical, 2)},
+                "dedit_p3_common16": {"proposal_ids": proposal(canonical, 7)},
                 "dedit_p3_explicit_bidir_recursive_common16": {
                     "proposal_ids": proposal(canonical, 7)
                 },

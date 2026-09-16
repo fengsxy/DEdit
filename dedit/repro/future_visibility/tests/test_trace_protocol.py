@@ -8,7 +8,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -128,11 +127,7 @@ class BaselineLookupTest(unittest.TestCase):
 
     def test_matching_baseline_is_retained(self) -> None:
         baseline, matched = select_aligned_baseline(
-            {
-                (0, 0): self.baseline_row(
-                    input_hash="current-input"
-                )
-            },
+            {(0, 0): self.baseline_row(input_hash="current-input")},
             (0, 0),
             "current-input",
             required=False,

@@ -10,7 +10,6 @@ import math
 import statistics
 from pathlib import Path
 
-
 HERE = Path(__file__).resolve().parent
 
 
@@ -94,8 +93,7 @@ def main() -> None:
     for name, expected in expected_summary.items():
         if summary.get(name) != expected:
             raise RuntimeError(
-                f"{summary_path}: {name}={summary.get(name)!r} "
-                f"!= {expected!r}"
+                f"{summary_path}: {name}={summary.get(name)!r} " f"!= {expected!r}"
             )
 
     response_taus = []
@@ -115,18 +113,13 @@ def main() -> None:
         for name, expected in expected_row.items():
             if row.get(name) != expected:
                 raise RuntimeError(
-                    f"{args.output}: row {name}={row.get(name)!r} "
-                    f"!= {expected!r}"
+                    f"{args.output}: row {name}={row.get(name)!r} " f"!= {expected!r}"
                 )
         lengths = [int(value) for value in row["acceptance_lengths"]]
-        if not lengths or any(
-            value < 1 or value > block_size for value in lengths
-        ):
+        if not lengths or any(value < 1 or value > block_size for value in lengths):
             raise RuntimeError(f"{args.output}: invalid acceptance lengths")
         if int(row["target_verifications"]) != len(lengths):
-            raise RuntimeError(
-                f"{args.output}: target verification count differs"
-            )
+            raise RuntimeError(f"{args.output}: target verification count differs")
         output_matches_baseline = (
             row["spec_output_sha256"] == row["baseline_output_sha256"]
         )
@@ -144,9 +137,7 @@ def main() -> None:
     if not close(float(summary["tau"]), tau):
         raise RuntimeError(f"{summary_path}: tau does not match raw rows")
     if not close(float(summary["draft_acceptance_rate"]), acceptance_rate):
-        raise RuntimeError(
-            f"{summary_path}: draft acceptance does not match raw rows"
-        )
+        raise RuntimeError(f"{summary_path}: draft acceptance does not match raw rows")
     exact_match_rate = exact_matches / expected_responses
     if not close(float(summary["exact_match_rate"]), exact_match_rate):
         raise RuntimeError(

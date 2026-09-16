@@ -7,17 +7,14 @@ import argparse
 import csv
 import hashlib
 import json
-import math
 import re
 import statistics
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
 import numpy as np
-
 from trace_utils import atomic_write_json, sha256_file
-
 
 COMMON_PROPOSALS = 16
 GENERAL_SUITES = (
@@ -136,8 +133,10 @@ def event_stage(
         return None
     start = int(event["generated_offset"])
     emission = event["trajectory_emission"]
-    end = start + int(emission["emitted"]) + int(
-        emission.get("terminal_bonus_emitted", False)
+    end = (
+        start
+        + int(emission["emitted"])
+        + int(emission.get("terminal_bonus_emitted", False))
     )
     if end <= summary_boundary:
         return "reasoning"
@@ -162,29 +161,17 @@ def compact_round(
 ) -> dict[str, Any]:
     output_ids = [int(value) for value in row["output_token_ids"]]
     offset = int(event["generated_offset"])
-    canonical = output_ids[
-        offset + 1 : offset + 1 + COMMON_PROPOSALS
-    ]
-    p1 = [
-        int(value)
-        for value in event["arms"]["dedit_p1_common16"]["proposal_ids"]
-    ]
+    canonical = output_ids[offset + 1 : offset + 1 + COMMON_PROPOSALS]
+    p1 = [int(value) for value in event["arms"]["dedit_p1_common16"]["proposal_ids"]]
     if len(p1) != COMMON_PROPOSALS:
         raise RuntimeError("P1 common proposal length drifted")
 
     eligible = len(canonical) == COMMON_PROPOSALS
     a1 = accepted_prefix(p1, canonical) if eligible else None
-    c1 = (
-        sum(left == right for left, right in zip(p1, canonical))
-        if eligible
-        else None
-    )
+    c1 = sum(left == right for left, right in zip(p1, canonical)) if eligible else None
     g1 = c1 - a1 if c1 is not None and a1 is not None else None
     proposals = {
-        arm: [
-            int(value)
-            for value in event["arms"][arm]["proposal_ids"]
-        ]
+        arm: [int(value) for value in event["arms"][arm]["proposal_ids"]]
         for arm in (
             "domino_causal_common16",
             "dedit_p2_common16",
@@ -207,9 +194,7 @@ def compact_round(
         else None
     )
     p2_bidir = (
-        accepted_prefix(proposals["dedit_p2_common16"], canonical)
-        if eligible
-        else None
+        accepted_prefix(proposals["dedit_p2_common16"], canonical) if eligible else None
     )
     p2_causal = (
         accepted_prefix(
@@ -228,9 +213,7 @@ def compact_round(
         else None
     )
     p3_bidir = (
-        accepted_prefix(proposals["dedit_p3_common16"], canonical)
-        if eligible
-        else None
+        accepted_prefix(proposals["dedit_p3_common16"], canonical) if eligible else None
     )
     p3_causal = (
         accepted_prefix(
@@ -288,40 +271,22 @@ def compact_round(
         "delta_p3_native_minus_explicit_bidir": (
             p3_bidir - p3_explicit_bidir if eligible else None
         ),
-        "delta_p3_native_minus_causal": (
-            p3_bidir - p3_causal if eligible else None
-        ),
-        "delta_p3_causal_minus_domino": (
-            p3_causal - domino if eligible else None
-        ),
-        "delta_p3_bidir_minus_domino": (
-            p3_bidir - domino if eligible else None
-        ),
+        "delta_p3_native_minus_causal": (p3_bidir - p3_causal if eligible else None),
+        "delta_p3_causal_minus_domino": (p3_causal - domino if eligible else None),
+        "delta_p3_bidir_minus_domino": (p3_bidir - domino if eligible else None),
         "first_rejection": a1 if rejected else None,
-        "p2_bidir_repairs_first_error": (
-            p2_explicit_bidir > a1 if rejected else None
-        ),
-        "p2_causal_repairs_first_error": (
-            p2_causal > a1 if rejected else None
-        ),
-        "p3_bidir_repairs_first_error": (
-            p3_explicit_bidir > a1 if rejected else None
-        ),
-        "p3_causal_repairs_first_error": (
-            p3_causal > a1 if rejected else None
-        ),
+        "p2_bidir_repairs_first_error": (p2_explicit_bidir > a1 if rejected else None),
+        "p2_causal_repairs_first_error": (p2_causal > a1 if rejected else None),
+        "p3_bidir_repairs_first_error": (p3_explicit_bidir > a1 if rejected else None),
+        "p3_causal_repairs_first_error": (p3_causal > a1 if rejected else None),
         "p2_bidir_corrupts_accepted_prefix": (
             p2_explicit_bidir < a1 if rejected else None
         ),
-        "p2_causal_corrupts_accepted_prefix": (
-            p2_causal < a1 if rejected else None
-        ),
+        "p2_causal_corrupts_accepted_prefix": (p2_causal < a1 if rejected else None),
         "p3_bidir_corrupts_accepted_prefix": (
             p3_explicit_bidir < a1 if rejected else None
         ),
-        "p3_causal_corrupts_accepted_prefix": (
-            p3_causal < a1 if rejected else None
-        ),
+        "p3_causal_corrupts_accepted_prefix": (p3_causal < a1 if rejected else None),
     }
 
 
@@ -371,23 +336,17 @@ def collect_rounds(
                     compact = compact_round(row, event, stage)
                     rounds.append(compact)
                     campaign_rounds += 1
-                    campaign_eligible += int(
-                        compact["eligible_full_canonical_window"]
-                    )
+                    campaign_eligible += int(compact["eligible_full_canonical_window"])
         coverage[manifest_key] = {
             "records": campaign_records,
             "classified_rounds": campaign_rounds,
             "full_canonical_window_rounds": campaign_eligible,
             "excluded_censored_rounds": campaign_rounds - campaign_eligible,
             "structured_format_valid_records": (
-                format_valid
-                if manifest_key == "reasoning_summary"
-                else None
+                format_valid if manifest_key == "reasoning_summary" else None
             ),
             "structured_crossing_rounds": (
-                crossing_rounds
-                if manifest_key == "reasoning_summary"
-                else None
+                crossing_rounds if manifest_key == "reasoning_summary" else None
             ),
         }
     return rounds, coverage
@@ -397,8 +356,7 @@ def mean_fields(rows: list[dict[str, Any]]) -> dict[str, float]:
     if not rows:
         raise RuntimeError("cannot average an empty row set")
     return {
-        field: statistics.fmean(float(row[field]) for row in rows)
-        for field in FIELDS
+        field: statistics.fmean(float(row[field]) for row in rows) for field in FIELDS
     }
 
 
@@ -419,9 +377,7 @@ def repair_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "first_rejection_rounds": len(rejected),
         **{
-            f"{field}_rate": statistics.fmean(
-                float(row[field]) for row in rejected
-            )
+            f"{field}_rate": statistics.fmean(float(row[field]) for row in rejected)
             for field in boolean_fields
         },
         "p2_bidir_only_repair_rate": statistics.fmean(
@@ -442,9 +398,7 @@ def repair_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def task_table(rounds: list[dict[str, Any]]) -> dict[str, Any]:
-    eligible = [
-        row for row in rounds if row["eligible_full_canonical_window"]
-    ]
+    eligible = [row for row in rounds if row["eligible_full_canonical_window"]]
     by_slice: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_suite: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in eligible:
@@ -461,39 +415,28 @@ def task_table(rounds: list[dict[str, Any]]) -> dict[str, Any]:
         for suite in GENERAL_SUITES
     }
     general_macro = {
-        field: statistics.fmean(
-            suite_means[suite][field] for suite in GENERAL_SUITES
-        )
+        field: statistics.fmean(suite_means[suite][field] for suite in GENERAL_SUITES)
         for field in FIELDS
     }
     table = {
         "general": {
             "aggregation": "macro mean over seven suite-level round means",
             "rounds": sum(len(by_suite[suite]) for suite in GENERAL_SUITES),
-            "response_clusters": len(
-                {
-                    row["cluster"]
-                    for row in by_slice["general"]
-                }
-            ),
+            "response_clusters": len({row["cluster"] for row in by_slice["general"]}),
             **general_macro,
             "repair": repair_stats(by_slice["general"]),
         },
         "reasoning": {
             "aggregation": "round mean on marker-classified reasoning rounds",
             "rounds": len(by_slice["reasoning"]),
-            "response_clusters": len(
-                {row["cluster"] for row in by_slice["reasoning"]}
-            ),
+            "response_clusters": len({row["cluster"] for row in by_slice["reasoning"]}),
             **mean_fields(by_slice["reasoning"]),
             "repair": repair_stats(by_slice["reasoning"]),
         },
         "summary": {
             "aggregation": "round mean on marker-classified summary rounds",
             "rounds": len(by_slice["summary"]),
-            "response_clusters": len(
-                {row["cluster"] for row in by_slice["summary"]}
-            ),
+            "response_clusters": len({row["cluster"] for row in by_slice["summary"]}),
             **mean_fields(by_slice["summary"]),
             "repair": repair_stats(by_slice["summary"]),
         },
@@ -537,8 +480,7 @@ def validate_reference_table(table: dict[str, Any]) -> dict[str, Any]:
     return {
         "passed": True,
         "criterion": (
-            "all six frozen native CE task-table columns reproduce "
-            "at 3 decimals"
+            "all six frozen native CE task-table columns reproduce " "at 3 decimals"
         ),
         "reference": REFERENCE_TASK_TABLE,
     }
@@ -550,9 +492,7 @@ def cluster_means(
 ) -> np.ndarray:
     grouped: dict[tuple[Any, ...], list[float]] = defaultdict(list)
     for row in rows:
-        grouped[row["cluster"]].append(
-            float(row[field])
-        )
+        grouped[row["cluster"]].append(float(row[field]))
     return np.asarray(
         [statistics.fmean(values) for values in grouped.values()],
         dtype=np.float64,
@@ -581,10 +521,7 @@ def bootstrap_mean(
             size=(stop - start, values.size),
         )
         replicates[start:stop] = values[indices].mean(axis=1)
-    return point, [
-        float(value)
-        for value in np.quantile(replicates, (0.025, 0.975))
-    ]
+    return point, [float(value) for value in np.quantile(replicates, (0.025, 0.975))]
 
 
 def visibility_analysis(
@@ -596,20 +533,15 @@ def visibility_analysis(
     general = [
         row
         for row in rounds
-        if row["task_slice"] == "general"
-        and row["eligible_full_canonical_window"]
+        if row["task_slice"] == "general" and row["eligible_full_canonical_window"]
     ]
-    rejected = [
-        row for row in general if int(row["accepted_a1"]) < COMMON_PROPOSALS
-    ]
+    rejected = [row for row in general if int(row["accepted_a1"]) < COMMON_PROPOSALS]
     no_rejection = [
         row for row in general if int(row["accepted_a1"]) == COMMON_PROPOSALS
     ]
     bins = []
     for gap in range(COMMON_PROPOSALS):
-        selected = [
-            row for row in rejected if int(row["gap_g1"]) == gap
-        ]
+        selected = [row for row in rejected if int(row["gap_g1"]) == gap]
         if not selected:
             continue
         p2_point, p2_interval = bootstrap_mean(
@@ -627,20 +559,16 @@ def visibility_analysis(
                 "gap_tokens": gap,
                 "rounds": len(selected),
                 "share_all_rounds": len(selected) / len(general),
-                "response_clusters": len(
-                    {row["cluster"] for row in selected}
-                ),
+                "response_clusters": len({row["cluster"] for row in selected}),
                 "p2_cluster_mean_bidir_minus_causal": p2_point,
                 "p2_cluster_bootstrap_95ci": p2_interval,
                 "p2_round_mean_bidir_minus_causal": statistics.fmean(
-                    row["delta_p2_bidir_minus_causal"]
-                    for row in selected
+                    row["delta_p2_bidir_minus_causal"] for row in selected
                 ),
                 "p3_cluster_mean_bidir_minus_causal": p3_point,
                 "p3_cluster_bootstrap_95ci": p3_interval,
                 "p3_round_mean_bidir_minus_causal": statistics.fmean(
-                    row["delta_p3_bidir_minus_causal"]
-                    for row in selected
+                    row["delta_p3_bidir_minus_causal"] for row in selected
                 ),
             }
         )
@@ -673,17 +601,10 @@ def visibility_analysis(
         ),
         "p3_wins": {
             "bidirectional": sum(
-                row["delta_p3_bidir_minus_causal"] > 0
-                for row in general
+                row["delta_p3_bidir_minus_causal"] > 0 for row in general
             ),
-            "causal": sum(
-                row["delta_p3_bidir_minus_causal"] < 0
-                for row in general
-            ),
-            "tie": sum(
-                row["delta_p3_bidir_minus_causal"] == 0
-                for row in general
-            ),
+            "causal": sum(row["delta_p3_bidir_minus_causal"] < 0 for row in general),
+            "tie": sum(row["delta_p3_bidir_minus_causal"] == 0 for row in general),
         },
         "repair": repair_stats(general),
         "bins": bins,
@@ -720,23 +641,11 @@ def write_visibility_csv(
         for row in analysis["bins"]:
             writer.writerow(
                 {
-                    **{
-                        field: row[field]
-                        for field in fields
-                        if field in row
-                    },
-                    "p2_cluster_ci_low": row[
-                        "p2_cluster_bootstrap_95ci"
-                    ][0],
-                    "p2_cluster_ci_high": row[
-                        "p2_cluster_bootstrap_95ci"
-                    ][1],
-                    "p3_cluster_ci_low": row[
-                        "p3_cluster_bootstrap_95ci"
-                    ][0],
-                    "p3_cluster_ci_high": row[
-                        "p3_cluster_bootstrap_95ci"
-                    ][1],
+                    **{field: row[field] for field in fields if field in row},
+                    "p2_cluster_ci_low": row["p2_cluster_bootstrap_95ci"][0],
+                    "p2_cluster_ci_high": row["p2_cluster_bootstrap_95ci"][1],
+                    "p3_cluster_ci_low": row["p3_cluster_bootstrap_95ci"][0],
+                    "p3_cluster_ci_high": row["p3_cluster_bootstrap_95ci"][1],
                 }
             )
 
@@ -775,9 +684,7 @@ def main() -> int:
 
     from transformers import AutoTokenizer
 
-    tokenizer = AutoTokenizer.from_pretrained(
-        args.target, local_files_only=True
-    )
+    tokenizer = AutoTokenizer.from_pretrained(args.target, local_files_only=True)
     rounds, coverage = collect_rounds(args.output_root, tokenizer)
     table = task_table(rounds)
     reference_reproduction = validate_reference_table(table)
@@ -814,18 +721,14 @@ def main() -> int:
         args.out_dir / "future_visibility_by_stranded_gap.csv",
         visibility,
     )
-    (args.out_dir / "table_rows.tex").write_text(
-        latex_rows(table), encoding="utf-8"
-    )
+    (args.out_dir / "table_rows.tex").write_text(latex_rows(table), encoding="utf-8")
     print(
         json.dumps(
             {
                 "coverage": coverage,
                 "table_rows": table["rows"],
                 "visibility": {
-                    key: value
-                    for key, value in visibility.items()
-                    if key != "bins"
+                    key: value for key, value in visibility.items() if key != "bins"
                 },
             },
             indent=2,

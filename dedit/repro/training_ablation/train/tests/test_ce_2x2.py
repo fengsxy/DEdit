@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import torch
 
-
 MODULE_PATH = Path(__file__).resolve().parents[1] / "matched_objective.py"
 SPEC = importlib.util.spec_from_file_location("matched_objective", MODULE_PATH)
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -29,15 +28,11 @@ def test_anchor_sampling_is_independent_of_global_rng():
 def test_raw_and_gt_preserve_canvases_have_expected_semantics():
     anchor_tokens = torch.tensor([[3, 7]])
     proposals = torch.tensor([[[4, 5, 6, 7], [8, 9, 10, 11]]])
-    probabilities = torch.tensor(
-        [[[0.9, 0.7, 0.4, 0.8], [0.9, 0.9, 0.9, 0.9]]]
-    )
+    probabilities = torch.tensor([[[0.9, 0.7, 0.4, 0.8], [0.9, 0.9, 0.9, 0.9]]])
     targets = torch.tensor([[[3, 5, 9, 10], [7, 12, 13, 14]]])
     keep = torch.tensor([[True, False]])
 
-    raw = MODULE.build_raw_canvas(
-        anchor_tokens, proposals, keep, mask_token_id=0
-    )
+    raw = MODULE.build_raw_canvas(anchor_tokens, proposals, keep, mask_token_id=0)
     gt, high_conf, overwritten = MODULE.build_gt_preserve_canvas(
         anchor_tokens,
         proposals,

@@ -10,17 +10,12 @@ from pathlib import Path
 
 from safetensors import safe_open
 
-
 EXPECTED_PROPOSAL_FILES = {
     "model.safetensors": (
         "2c40ecbb74fee5f23614dd552a96f9313e6fddc27e8857b9868009b88ec492bb"
     ),
-    "config.json": (
-        "5f8d7b510c6aad8ebdbe5b1e272177234fffc080ecc552eb7cd5ede9d6dc0685"
-    ),
-    "dflash.py": (
-        "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d"
-    ),
+    "config.json": ("5f8d7b510c6aad8ebdbe5b1e272177234fffc080ecc552eb7cd5ede9d6dc0685"),
+    "dflash.py": ("0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d"),
 }
 EXPECTED_STEP0_SHA256 = (
     "b2b8c52e70c2525c0aaeddfa66ec6215f086236e3f62d349b8482b668db0a41a"
@@ -82,9 +77,7 @@ def optimizer_first_arguments(script_path):
 def tensor_inventory(path):
     with safe_open(path, framework="pt", device="cpu") as handle:
         keys = sorted(handle.keys())
-        parameters = sum(
-            math.prod(handle.get_slice(key).get_shape()) for key in keys
-        )
+        parameters = sum(math.prod(handle.get_slice(key).get_shape()) for key in keys)
     return keys, parameters
 
 
@@ -104,9 +97,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--proposal-checkpoint", required=True)
     parser.add_argument("--trainable-init", required=True)
-    parser.add_argument(
-        "--trainable-init-sha256", default=EXPECTED_STEP0_SHA256
-    )
+    parser.add_argument("--trainable-init-sha256", default=EXPECTED_STEP0_SHA256)
     parser.add_argument("--draft-config", required=True)
     parser.add_argument("--gt-preserve-threshold", type=float, default=0.5)
     parser.add_argument(
@@ -119,13 +110,10 @@ def main():
 
     proposal_dir = Path(args.proposal_checkpoint)
     actual_proposal = {
-        name: sha256_file(proposal_dir / name)
-        for name in EXPECTED_PROPOSAL_FILES
+        name: sha256_file(proposal_dir / name) for name in EXPECTED_PROPOSAL_FILES
     }
     if actual_proposal != EXPECTED_PROPOSAL_FILES:
-        raise RuntimeError(
-            f"frozen proposal checkpoint mismatch: {actual_proposal}"
-        )
+        raise RuntimeError(f"frozen proposal checkpoint mismatch: {actual_proposal}")
     proposal_config = validate_config(proposal_dir / "config.json")
     draft_config = validate_config(args.draft_config)
     if proposal_config != draft_config:
@@ -135,9 +123,7 @@ def main():
     init_path = init_dir / "model.safetensors"
     init_hash = sha256_file(init_path)
     if init_hash != args.trainable_init_sha256:
-        raise RuntimeError(
-            f"step-0 hash {init_hash} != {args.trainable_init_sha256}"
-        )
+        raise RuntimeError(f"step-0 hash {init_hash} != {args.trainable_init_sha256}")
     if init_hash != EXPECTED_STEP0_SHA256:
         raise RuntimeError("step-0 checkpoint is not the frozen fresh init")
     if init_hash == actual_proposal["model.safetensors"]:
@@ -180,26 +166,18 @@ def main():
         "model_parameter_count": EXPECTED_PARAMETER_COUNT,
         "modeling_source_sha256": EXPECTED_PROPOSAL_FILES["dflash.py"],
     }
-    actual_metadata = {
-        key: metadata[key] for key in expected_metadata
-    }
+    actual_metadata = {key: metadata[key] for key in expected_metadata}
     if actual_metadata != expected_metadata:
-        raise RuntimeError(
-            f"invalid FRESH_INIT metadata: {actual_metadata}"
-        )
+        raise RuntimeError(f"invalid FRESH_INIT metadata: {actual_metadata}")
     expected_init_config = {
         "sha256": EXPECTED_PROPOSAL_FILES["config.json"],
         "block_size": 16,
         "num_hidden_layers": 5,
         "target_layer_ids": EXPECTED_TARGET_LAYERS,
     }
-    actual_init_config = {
-        key: metadata["config"][key] for key in expected_init_config
-    }
+    actual_init_config = {key: metadata["config"][key] for key in expected_init_config}
     if actual_init_config != expected_init_config:
-        raise RuntimeError(
-            f"invalid FRESH_INIT config metadata: {actual_init_config}"
-        )
+        raise RuntimeError(f"invalid FRESH_INIT config metadata: {actual_init_config}")
 
     optimizer_arguments = optimizer_first_arguments(args.train_script)
     if optimizer_arguments != ["trainable_model"]:
@@ -209,7 +187,8 @@ def main():
         )
 
     objective_source = (
-        Path(args.train_script).with_name("matched_objective.py")
+        Path(args.train_script)
+        .with_name("matched_objective.py")
         .read_text(encoding="utf-8")
     )
     require_fragments(

@@ -131,7 +131,7 @@ Target:  .
 Next, calculate the number of windows smashed by teachers' cars. There are
 P1:      .
 
-Next, calculate the of of windows smashed by teachers' There.  
+Next, calculate the of of windows smashed by teachers' There.
 P2 BI:   .
 
 Next, calculate the number of windows smashed by teachers' cars. There are
@@ -229,7 +229,7 @@ $$
 P1:       member receive:
 
 $$
-\frac{505}{}{00 
+\frac{505}{}{00
 P2 BI:    member gets:
 
 $$
@@ -649,39 +649,39 @@ Yes
 
 ```python
 # YOUR CODE HERE
-Target:  
+Target:
 def main():
     import sys
     input = sys.stdin.read
-   
-P1:      
+
+P1:
 
 def main():
     import sys
     input = sys.stdin.read
-   
-P2 BI:   
+
+P2 BI:
 
 def main():
     import sys
     input = sys.stdin.read
-   
-P2 C:    
+
+P2 C:
 def main():
     import sys
     input = sys.stdin.read
-   
-P3 BI:   
+
+P3 BI:
 
 def main():
     import sys
     input = sys.stdin.read
-   
-P3 C:    
+
+P3 C:
 def main():
     import sys
     input = sys.stdin.read
-   
+
 ```
 
 ### 7. livecodebench round 16
@@ -693,33 +693,33 @@ Context: [int]) -> int:
         # Sort the cuts to consider the minimum cost first
         horizontalCut.sort()
         verticalCut.sort()
-        
+
         # Calculate the total cost for horizontal cuts
         total_horizontal = 0
         for i in range(m - 1):
             total_horizontal += horizontalCut[i] * (
 Target:  i + 1)
-        
+
         # Calculate the total cost for vertical cuts
 
 P1:      m + 1)
-        
+
         # the the vertical vertical vertical cuts
-       
+
 P2 BI:   m + 1)
-        
+
         # Calculate the total cost for cuts cuts
 
 P2 C:    i + 1)
-        
+
         # Calculate the total cost for vertical cuts
 
 P3 BI:   m + 1)
-        
+
         # Calculate the total cost for vertical cuts
 
 P3 C:    i + 1)
-        
+
         # Calculate the total cost for vertical cuts
 
 ```
@@ -731,12 +731,12 @@ First rejection: `0`; P2 BI/C: `0`/`16`; P3 BI/C: `0`/`16`.
 ```text
 Context:  solve(s):
     """You are given a string s.
-    if s[i] is a letter, reverse its case from lower to upper or vise versa, 
+    if s[i] is a letter, reverse its case from lower to upper or vise versa,
     otherwise keep it as it is.
     If the string contains no letters, reverse the string.
     The function should return the resulted string.
     Examples
-Target:  
+Target:
     solve("1234") = "4321"
 
 P1:      :
@@ -745,13 +745,13 @@ P1:      :
 P2 BI:   :
     solve("1234") = "4321"
 
-P2 C:    
+P2 C:
     solve("1234") = "4321"
 
 P3 BI:   :
     solve("1234") = "4321"
 
-P3 C:    
+P3 C:
     solve("1234") = "4321"
 
 ```
@@ -868,28 +868,28 @@ $$
 First rejection: `14`; P2 BI/C: `14`/`0`; P3 BI/C: `14`/`0`.
 
 ```text
-Context: 's father's age is eight more than twice Dora's age. So, we calculate Dora's father's age as follows:  
+Context: 's father's age is eight more than twice Dora's age. So, we calculate Dora's father's age as follows:
 Father's age = 2 × Dora's age + 8 = 2 × 15 + 8 = 30 + 8 = 38 years.
-Target:    
+Target:
 
 Dora's mother is four years younger than Dora's father, so
-P1:        
+P1:
 
-Dora's mother is four years younger than Dora's father.  
+Dora's mother is four years younger than Dora's father.
 
-P2 BI:     
+P2 BI:
 
-Dora's mother is four years younger than Dora's father.  
+Dora's mother is four years younger than Dora's father.
 
-P2 C:      
-Dora's mother is four years younger than Dora's father.  
+P2 C:
+Dora's mother is four years younger than Dora's father.
 
-P3 BI:     
+P3 BI:
 
-Dora's mother is four years younger than Dora's father.  
+Dora's mother is four years younger than Dora's father.
 
-P3 C:      
-Dora's mother is four years younger than Dora's father.  
+P3 C:
+Dora's mother is four years younger than Dora's father.
 
 ```
 
@@ -1084,17 +1084,17 @@ $$
 First rejection: `15`; P2 BI/C: `15`/`2`; P3 BI/C: `15`/`2`.
 
 ```text
-Context:  green house: $ \frac{1}{3}x $.  
-She sold 2 more to the red house: $ 2 $.  
+Context:  green house: $ \frac{1}{3}x $.
+She sold 2 more to the red house: $ 2 $.
 She sold half of what was left at the orange house. After selling at the green and red houses, the remaining is $ x - \frac{1}{3}x -
 Target:   2 = \frac{2}{3}x - 2 $. Half
-P1:       2 = \frac{2}{3}x - 2 $.  
+P1:       2 = \frac{2}{3}x - 2 $.
 
-P2 BI:    2 = \frac{2}{3}x - 2 $.  
+P2 BI:    2 = \frac{2}{3}x - 2 $.
 
-P2 C:     2 $ \frac{2}{3}x $. 2 $.  
+P2 C:     2 $ \frac{2}{3}x $. 2 $.
 
-P3 BI:    2 = \frac{2}{3}x - 2 $.  
+P3 BI:    2 = \frac{2}{3}x - 2 $.
 
 P3 C:     2 $,frac{1}{3}x $. frac $.2
 ```

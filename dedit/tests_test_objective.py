@@ -60,9 +60,7 @@ def test_l1_token_scopes_are_exact():
     high = torch.tensor([[True, False, True, True]])
     overwrite = torch.tensor([[False, False, True, True]])
 
-    assert build_l1_token_mask("all", valid).tolist() == [
-        [True, True, True, False]
-    ]
+    assert build_l1_token_mask("all", valid).tolist() == [[True, True, True, False]]
     assert build_l1_token_mask("high_conf", valid, high).tolist() == [
         [True, False, True, False]
     ]
