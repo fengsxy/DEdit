@@ -126,7 +126,7 @@
   "models": {
     "dflash_ce_w16": {
       "ce_alpha": null,
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/paper_closure_dflash_800k_b16_e6_20260805_v1/epoch_6_step_289620",
+      "checkpoint": "runs/paper_closure_dflash_800k_b16_e6_20260805_v1/epoch_6_step_289620",
       "config_sha256": "5f8d7b510c6aad8ebdbe5b1e272177234fffc080ecc552eb7cd5ede9d6dc0685",
       "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
       "display": "DFlash CE W16",
@@ -151,14 +151,14 @@
     },
     "dflash_ce_w32_3k": {
       "ce_alpha": 1.0,
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/dflash_ce_800k_w16_to_w32_3k_20260819_v1/epoch_0_step_3000",
+      "checkpoint": "runs/dflash_ce_800k_w16_to_w32_3k_20260819_v1/epoch_0_step_3000",
       "config_sha256": null,
       "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
       "display": "DFlash CE W32 +3K",
       "epoch": 0,
       "family": "gt_preserve",
       "global_step": 3000,
-      "init_checkpoint": "/fsx/yuglongx/SpecForge/outputs/paper_closure_dflash_800k_b16_e6_20260805_v1/epoch_6_step_289620",
+      "init_checkpoint": "runs/paper_closure_dflash_800k_b16_e6_20260805_v1/epoch_6_step_289620",
       "k_draft": 31,
       "l1_alpha": 0.0,
       "learning_rate": 0.0001,

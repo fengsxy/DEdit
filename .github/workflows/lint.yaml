@@ -20,3 +20,6 @@ jobs:
 
       - name: Linting
         run: pre-commit run --all-files --show-diff-on-failure
+
+      - name: Verify public release boundary
+        run: python dedit/scripts/verify_release.py

@@ -126,7 +126,7 @@
   "models": {
     "domino_ce_w16": {
       "ce_alpha": null,
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_5l_800k_a256_e6_2node_20260729/epoch_6_step_289620",
+      "checkpoint": "runs/domino_5l_800k_a256_e6_2node_20260729/epoch_6_step_289620",
       "config_sha256": "146d317735a4280dfbb64668d627c09915512a97a9b2f2811804a1bc6a286328",
       "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
       "display": "Domino CE W16",
@@ -152,14 +152,14 @@
     },
     "domino_ce_w32_3k": {
       "ce_alpha": null,
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_ce_800k_w16_to_w32_3k_20260819_v1/epoch_0_step_3000",
+      "checkpoint": "runs/domino_ce_800k_w16_to_w32_3k_20260819_v1/epoch_0_step_3000",
       "config_sha256": "96c5b4a08c2258d87153bdda4c71ba34f4ffeb4c2868d247b3df13c9638c07b2",
       "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
       "display": "Domino CE W32 +3K",
       "epoch": 0,
       "family": "domino",
       "global_step": 3000,
-      "init_checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_5l_800k_a256_e6_2node_20260729/epoch_6_step_289620",
+      "init_checkpoint": "runs/domino_5l_800k_a256_e6_2node_20260729/epoch_6_step_289620",
       "k_draft": 32,
       "l1_alpha": null,
       "lambda_base_decay_ratio": 1.0,

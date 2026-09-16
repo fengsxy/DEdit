@@ -126,14 +126,14 @@
   "models": {
     "domino_ce_w32_curriculum": {
       "ce_alpha": null,
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_ce_800k_w24_to_w32_3k_20260820_v1/epoch_0_step_3000",
+      "checkpoint": "runs/domino_ce_800k_w24_to_w32_3k_20260820_v1/epoch_0_step_3000",
       "config_sha256": "96c5b4a08c2258d87153bdda4c71ba34f4ffeb4c2868d247b3df13c9638c07b2",
       "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
       "display": "Domino CE W32 curriculum",
       "epoch": 0,
       "family": "domino",
       "global_step": 3000,
-      "init_checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_ce_800k_w24_step3k_20260817_v1/epoch_0_step_3000",
+      "init_checkpoint": "runs/domino_ce_800k_w24_step3k_20260817_v1/epoch_0_step_3000",
       "k_draft": 32,
       "l1_alpha": null,
       "lambda_base_decay_ratio": 1.0,
@@ -150,19 +150,18 @@
       "state_bytes": 488614061,
       "state_sha256": "76b555bee8d5f39b6c5af3a0b12b816142b25318917fbc34409d4425851cbb12",
       "stop_after_step": 3000,
-      "training_job_id": "7654",
       "window": 32
     },
     "domino_ce_w32_direct": {
       "ce_alpha": null,
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_ce_800k_w16_to_w32_3k_20260819_v1/epoch_0_step_3000",
+      "checkpoint": "runs/domino_ce_800k_w16_to_w32_3k_20260819_v1/epoch_0_step_3000",
       "config_sha256": "96c5b4a08c2258d87153bdda4c71ba34f4ffeb4c2868d247b3df13c9638c07b2",
       "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
       "display": "Domino CE W32 direct",
       "epoch": 0,
       "family": "domino",
       "global_step": 3000,
-      "init_checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_5l_800k_a256_e6_2node_20260729/epoch_6_step_289620",
+      "init_checkpoint": "runs/domino_5l_800k_a256_e6_2node_20260729/epoch_6_step_289620",
       "k_draft": 32,
       "l1_alpha": null,
       "lambda_base_decay_ratio": 1.0,
@@ -179,7 +178,6 @@
       "state_bytes": 488614061,
       "state_sha256": "f0cfbf90358d5095d799714cbfa757ca6460133e3406cd1bed642de2f1730bc2",
       "stop_after_step": 3000,
-      "training_job_id": "7371",
       "window": 32
     }
   },

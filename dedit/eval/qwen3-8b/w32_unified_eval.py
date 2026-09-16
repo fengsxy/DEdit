@@ -10,7 +10,6 @@ from pathlib import Path
 
 import unified_eval
 
-
 HERE = Path(__file__).resolve().parent
 EXPECTED_TARGET_LAYERS = [1, 9, 17, 25, 33]
 
@@ -30,9 +29,13 @@ def main() -> int:
         raise RuntimeError(f"unknown EVAL_MODEL_KEY: {model_key!r}")
 
     item = models[model_key]
-    checkpoint = Path(
-        os.environ.get("DEDIT_QWEN3_8B_W32", item["checkpoint"])
-    ).expanduser()
+    checkpoint_env = item["checkpoint_env"]
+    checkpoint_value = os.environ.get(checkpoint_env, "").strip()
+    if not checkpoint_value:
+        raise RuntimeError(
+            f"set {checkpoint_env} to the downloaded {item['hf_repo']} directory"
+        )
+    checkpoint = Path(checkpoint_value).expanduser().resolve()
     config_path = checkpoint / "config.json"
     implementation_path = checkpoint / "dflash.py"
     if sha256_file(config_path) != item["config_sha256"]:
@@ -59,14 +62,10 @@ def main() -> int:
     original_load_draft = unified_eval.load_draft
 
     def checked_load_draft(public_model, spec, device, attn_impl):
-        draft, n_params = original_load_draft(
-            public_model, spec, device, attn_impl
-        )
+        draft, n_params = original_load_draft(public_model, spec, device, attn_impl)
         if int(draft.block_size) != int(item["window"]):
             raise RuntimeError(f"{model_key}: loaded block size drifted")
-        if [int(value) for value in draft.target_layer_ids] != (
-            EXPECTED_TARGET_LAYERS
-        ):
+        if [int(value) for value in draft.target_layer_ids] != (EXPECTED_TARGET_LAYERS):
             raise RuntimeError(f"{model_key}: loaded target layers drifted")
         return draft, n_params
 

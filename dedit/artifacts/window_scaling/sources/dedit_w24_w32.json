@@ -377,19 +377,19 @@
     "models": {
       "w24_step3000": {
         "block_size": 24,
-        "checkpoint": "/fsx/yuglongx/SpecForge/outputs/gt5_ce_800k_to_w24_step3000_20260816_v1/epoch_0_step_3000",
+        "checkpoint": "runs/gt5_ce_800k_to_w24_step3000_20260816_v1/epoch_0_step_3000",
         "k_draft": 23,
         "role": "w24_reference"
       },
       "w32_curriculum": {
         "block_size": 32,
-        "checkpoint": "/fsx/yuglongx/SpecForge/outputs/gt5_ce_w24_to_w32_3k_20260820_v1/epoch_0_step_3000",
+        "checkpoint": "runs/gt5_ce_w24_to_w32_3k_20260820_v1/epoch_0_step_3000",
         "k_draft": 31,
         "role": "curriculum_from_w24"
       },
       "w32_direct": {
         "block_size": 32,
-        "checkpoint": "/fsx/yuglongx/SpecForge/outputs/gt5_ce_w16_to_w32_3k_20260818_v1/epoch_0_step_3000",
+        "checkpoint": "runs/gt5_ce_w16_to_w32_3k_20260818_v1/epoch_0_step_3000",
         "k_draft": 31,
         "role": "direct_from_w16"
       }

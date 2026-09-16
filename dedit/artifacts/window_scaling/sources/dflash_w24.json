@@ -49,7 +49,7 @@
   },
   "models": {
     "dflash_w16": {
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/paper_closure_dflash_800k_b16_e6_20260805_v1/epoch_6_step_289620",
+      "checkpoint": "runs/paper_closure_dflash_800k_b16_e6_20260805_v1/epoch_6_step_289620",
       "display": "DFlash CE W16 final",
       "epoch": 6,
       "family": "gt_preserve",
@@ -59,7 +59,7 @@
       "window": 16
     },
     "dflash_w24": {
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/dflash_ce_800k_to_w24_step3k_20260815_v1/epoch_0_step_3000",
+      "checkpoint": "runs/dflash_ce_800k_to_w24_step3k_20260815_v1/epoch_0_step_3000",
       "display": "DFlash CE W24 step 3000",
       "epoch": 0,
       "family": "gt_preserve",
@@ -69,7 +69,7 @@
       "window": 24
     },
     "domino_w16": {
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_probability_l1_ce01_l109_800k_b16_e6_20260806_v1/epoch_6_step_289620",
+      "checkpoint": "runs/domino_probability_l1_ce01_l109_800k_b16_e6_20260806_v1/epoch_6_step_289620",
       "display": "Domino Probability-L1 W16 final",
       "epoch": 6,
       "family": "domino",
@@ -79,7 +79,7 @@
       "window": 16
     },
     "domino_w24": {
-      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_l1_800k_to_w24_step3k_20260815_v1/epoch_0_step_3000",
+      "checkpoint": "runs/domino_l1_800k_to_w24_step3k_20260815_v1/epoch_0_step_3000",
       "display": "Domino Probability-L1 W24 step 3000",
       "epoch": 0,
       "family": "domino",

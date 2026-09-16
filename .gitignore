@@ -216,3 +216,4 @@ checkpoints/
 !dedit/checkpoints/
 !dedit/checkpoints/README.md
 dedit/artifacts/raw/
+vendor/

@@ -1,0 +1,28 @@
+{
+  "max_samples": 1,
+  "pin": {
+    "benchmark_sha256": "12100b7084d2e0b50be3d9c36092361310445fb8daed951e494863489fbd6bdf",
+    "commit": "94e4abc5e0c31b67bc1a9d30f1cc34ece28a8756",
+    "model_sha256": "6dfb12d0eeebe085d78d23fc816a481a8b25257fd76891e939a41423c29c697b"
+  },
+  "schema_version": 1,
+  "selection": "first full-manifest GSM8K prompt; smoke only",
+  "suites": {
+    "gsm8k": {
+      "full_record_count": 1319,
+      "num_selected": 1,
+      "prompt_set_sha256": "fce1ba0eb30239ffae86cc59e302232de73ba083bc235ac12c401fd4ffd04ed5",
+      "prompts": [
+        {
+          "original_index": 0,
+          "turns": [
+            "Janet\u2019s ducks lay 16 eggs per day. She eats three for breakfast every morning and bakes muffins for her friends every day with four. She sells the remainder at the farmers' market daily for $2 per fresh duck egg. How much in dollars does she make every day at the farmers' market?\nPlease reason step by step, and put your final answer within \\boxed{}."
+          ],
+          "turns_sha256": "3e956f542efbaae51f7aef86259cd92364c4f6876663f42270db210a81f29788"
+        }
+      ]
+    }
+  },
+  "target_model": "Qwen/Qwen3-4B",
+  "target_revision": "1cfa9a7208912126459214e8b04321603b3df60c"
+}

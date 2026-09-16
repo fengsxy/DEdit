@@ -9,7 +9,6 @@ import json
 import statistics
 from pathlib import Path
 
-
 FULL_SUITES = [
     "gsm8k",
     "math500",
@@ -29,7 +28,7 @@ REPLICATES = ["a", "b"]
 LABELS = {
     "m2ce_full": ("Full", "+", "+"),
     "m2ce_minus_joint": ("- joint training", "-", "+"),
-    "m2ce_minus_gt": ("- GT-Preserve", "+", "-"),
+    "m2ce_minus_gt": ("- ProposalMix", "+", "-"),
     "m2ce_minus_both": ("- both", "-", "-"),
 }
 
@@ -58,13 +57,9 @@ def row_tau(row: dict, field: str = "acceptance_lengths") -> float:
 def metrics(rows: list[dict], responses_per_repeat: int) -> dict:
     rounds = sum(len(row["acceptance_lengths"]) for row in rows)
     accepted = sum(
-        int(value) - 1
-        for row in rows
-        for value in row["acceptance_lengths"]
+        int(value) - 1 for row in rows for value in row["acceptance_lengths"]
     )
-    baseline_tpot = statistics.mean(
-        float(row["baseline_tpot_s"]) for row in rows
-    )
+    baseline_tpot = statistics.mean(float(row["baseline_tpot_s"]) for row in rows)
     spec_tpot = statistics.mean(float(row["spec_tpot_s"]) for row in rows)
     return {
         "responses_per_repeat": responses_per_repeat,
@@ -78,8 +73,7 @@ def metrics(rows: list[dict], responses_per_repeat: int) -> dict:
         "spec_tok_s": 1.0 / spec_tpot,
         "speedup": baseline_tpot / spec_tpot,
         "exact_match_rate": statistics.mean(
-            1.0 if row["output_matches_baseline"] else 0.0
-            for row in rows
+            1.0 if row["output_matches_baseline"] else 0.0 for row in rows
         ),
     }
 
@@ -131,9 +125,7 @@ def summarize_smoke(output_root: Path) -> tuple[dict, list[Path]]:
     )
     result = {
         "status": (
-            "smoke-passed"
-            if graph_eager_parity and baseline_parity
-            else "failed"
+            "smoke-passed" if graph_eager_parity and baseline_parity else "failed"
         ),
         "protocol": {
             "suite": suite,
@@ -142,9 +134,7 @@ def summarize_smoke(output_root: Path) -> tuple[dict, list[Path]]:
             "max_new_tokens": 128,
             "methods": METHODS,
             "layers": 5,
-            "graph_scope": (
-                "5L proposal + separate 5L editor + token-canvas glue"
-            ),
+            "graph_scope": ("5L proposal + separate 5L editor + token-canvas glue"),
             "target_verifications_per_round": 1,
         },
         "cells": cells,
@@ -185,25 +175,20 @@ def summarize_full(output_root: Path) -> tuple[dict, list[Path]]:
                 for replicate in REPLICATES
             }
             cell["replicate_b_vs_a_tau"] = (
-                cell["replicates"]["b"]["tau"]
-                - cell["replicates"]["a"]["tau"]
+                cell["replicates"]["b"]["tau"] - cell["replicates"]["a"]["tau"]
             )
             suite_metrics[suite][method] = cell
 
             repeat_path = suite_dir / f"{method}_b_vs_a.json"
             repeat = read_json(repeat_path)
             result_files.append(repeat_path)
-            all_outputs_match &= (
-                repeat["output_matches"] == repeat["responses"]
-            )
+            all_outputs_match &= repeat["output_matches"] == repeat["responses"]
             repeat_trajectory_matches += int(repeat["trajectory_matches"])
             repeat_trajectory_responses += int(repeat["responses"])
 
         for replicate in REPLICATES:
             for method in METHODS:
-                comparison_path = (
-                    suite_dir / f"{method}_vs_full_{replicate}.json"
-                )
+                comparison_path = suite_dir / f"{method}_vs_full_{replicate}.json"
                 comparison = read_json(comparison_path)
                 result_files.append(comparison_path)
                 all_outputs_match &= (
@@ -213,8 +198,7 @@ def summarize_full(output_root: Path) -> tuple[dict, list[Path]]:
     macro = {
         method: {
             metric: statistics.mean(
-                suite_metrics[suite][method][metric]
-                for suite in FULL_SUITES
+                suite_metrics[suite][method][metric] for suite in FULL_SUITES
             )
             for metric in (
                 "tau",
@@ -229,9 +213,7 @@ def summarize_full(output_root: Path) -> tuple[dict, list[Path]]:
     }
     full_tau = macro["m2ce_full"]["tau"]
     for method in METHODS:
-        macro[method]["delta_tau_vs_full"] = (
-            macro[method]["tau"] - full_tau
-        )
+        macro[method]["delta_tau_vs_full"] = macro[method]["tau"] - full_tau
     capture_repeat_drift = {
         method: {
             "macro_tau_a": statistics.mean(
@@ -249,12 +231,10 @@ def summarize_full(output_root: Path) -> tuple[dict, list[Path]]:
         row["delta_tau_b_vs_a"] = row["macro_tau_b"] - row["macro_tau_a"]
     effects = {
         "joint_under_gt_preserve": (
-            macro["m2ce_full"]["tau"]
-            - macro["m2ce_minus_joint"]["tau"]
+            macro["m2ce_full"]["tau"] - macro["m2ce_minus_joint"]["tau"]
         ),
         "gt_preserve_under_joint": (
-            macro["m2ce_full"]["tau"]
-            - macro["m2ce_minus_gt"]["tau"]
+            macro["m2ce_full"]["tau"] - macro["m2ce_minus_gt"]["tau"]
         ),
         "factorial_interaction": (
             macro["m2ce_full"]["tau"]
@@ -270,7 +250,7 @@ def summarize_full(output_root: Path) -> tuple[dict, list[Path]]:
     result = {
         "status": "evaluated",
         "protocol": {
-            "comparison": "joint M2T supervision x GT-Preserve canvas",
+            "comparison": "joint M2T supervision x ProposalMix canvas",
             "objective": "weighted token CE per enabled branch",
             "suites": FULL_SUITES,
             "prompts_per_repeat": 3405,
@@ -333,8 +313,7 @@ def markdown(result: dict, run_kind: str) -> str:
             label = LABELS[method][0]
             row = result["cells"][method]
             lines.append(
-                f"| {label} | {row['tau']:.4f} | "
-                f"{row['output_matches_baseline']} |"
+                f"| {label} | {row['tau']:.4f} | " f"{row['output_matches_baseline']} |"
             )
         lines.extend(
             [
@@ -359,26 +338,23 @@ def markdown(result: dict, run_kind: str) -> str:
     for method in METHODS:
         label, joint, canvas = LABELS[method]
         row = macro[method]
-        delta = "-" if method == "m2ce_full" else (
-            f"{row['delta_tau_vs_full']:+.4f}"
-        )
+        delta = "-" if method == "m2ce_full" else (f"{row['delta_tau_vs_full']:+.4f}")
         lines.append(
-            f"| {label} | {joint} | {canvas} | "
-            f"{row['tau']:.4f} | {delta} |"
+            f"| {label} | {joint} | {canvas} | " f"{row['tau']:.4f} | {delta} |"
         )
     lines.extend(
         [
             "",
             "| Effect | Delta tau |",
             "|---|---:|",
-            "| Joint under GT-Preserve | "
+            "| Joint under ProposalMix | "
             f"{result['effects']['joint_under_gt_preserve']:+.4f} |",
-            "| GT-Preserve under joint training | "
+            "| ProposalMix under joint training | "
             f"{result['effects']['gt_preserve_under_joint']:+.4f} |",
             "| Factorial interaction | "
             f"{result['effects']['factorial_interaction']:+.4f} |",
             "",
-            "| Suite | Full | - joint | - GT-Preserve | - both |",
+            "| Suite | Full | - joint | - ProposalMix | - both |",
             "|---|---:|---:|---:|---:|",
         ]
     )
@@ -426,15 +402,11 @@ def main() -> None:
         json.dumps(result, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    markdown_path.write_text(
-        markdown(result, args.run_kind), encoding="utf-8"
-    )
+    markdown_path.write_text(markdown(result, args.run_kind), encoding="utf-8")
     result_files.extend([json_path, markdown_path])
 
     manifest_name = (
-        "SMOKE_RESULTS.sha256"
-        if args.run_kind == "smoke"
-        else "RESULTS.sha256"
+        "SMOKE_RESULTS.sha256" if args.run_kind == "smoke" else "RESULTS.sha256"
     )
     checksum_path = args.output_root / manifest_name
     checksum_path.write_text(

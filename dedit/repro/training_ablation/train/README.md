@@ -1,121 +1,61 @@
-# Matched 5L Token-CE Training-Design 2x2 at 100K
+# Matched 5L training-design ablation
 
-## Scientific comparison
+This directory contains the four-cell Qwen3-4B 100K training-design ablation.
+It crosses joint M2T+T2T supervision with the ProposalMix input canvas while
+holding architecture, data order, proposal checkpoint, initialization,
+optimizer schedule, and token-CE weighting fixed.
 
-This bundle repeats the original Week 6 training-design factorial with one
-intended change: both the frozen proposal and the trainable editor use the
-canonical five-layer DFlash architecture instead of three layers.
+| Paper row | Internal mode | ProposalMix | Supervision |
+|---|---|---:|---|
+| Full | `gt_joint_fixed` | yes | M2T + T2T |
+| - joint training | `gt_t2t_only` | yes | T2T only |
+| - ProposalMix | `joint_fixed` | no | M2T + T2T |
+| - both | `t2t_only` | no | T2T only |
 
-| Paper row | Mode | T2T canvas | Supervision |
-|---|---|---|---|
-| Full | `gt_joint_fixed` | GT-Preserve | M2T + T2T |
-| - joint training | `gt_t2t_only` | GT-Preserve | T2T only |
-| - GT-Preserve | `joint_fixed` | raw frozen-A proposal | M2T + T2T |
-| - both | `t2t_only` | raw frozen-A proposal | T2T only |
-
-All four trainable editors start from one byte-identical standard untrained
-5L seed-42 state. All four use the same frozen canonical 5L 100K DFlash
-proposal, data order, sampled anchors, optimizer schedule, and pure weighted
-token cross-entropy.
+Historical code identifiers retain `gt_preserve` for checkpoint compatibility.
 
 ## Frozen inputs
 
-```text
-target:
-  Qwen/Qwen3-4B
+- Target: `Qwen/Qwen3-4B`
+- Proposal:
+  [Qwen3-4B DFlash 100K](https://huggingface.co/liddlefish/Qwen3-4B-DFlash-100K)
+- Shared initialization:
+  [fresh 5L editor seed 42](https://huggingface.co/liddlefish/Qwen3-4B-DEdit-Fresh-Editor-5L-Seed42)
+- Proposal model SHA-256:
+  `2c40ecbb74fee5f23614dd552a96f9313e6fddc27e8857b9868009b88ec492bb`
+- Fresh editor SHA-256:
+  `b2b8c52e70c2525c0aaeddfa66ec6215f086236e3f62d349b8482b668db0a41a`
 
-frozen proposal A:
-  /fsx/yuglongx/SpecForge/outputs/
-    paper_closure_eval_ckpts_20260806_v1/dflash_100k
-  model SHA256:
-    2c40ecbb74fee5f23614dd552a96f9313e6fddc27e8857b9868009b88ec492bb
+## Frozen protocol
 
-fresh trainable editor:
-  /fsx/yuglongx/SpecForge/checkpoints/
-    fresh_init_editor_5l_seed42_20260819_v1/dflash_b16
-  model SHA256:
-    b2b8c52e70c2525c0aaeddfa66ec6215f086236e3f62d349b8482b668db0a41a
+The model has five draft layers with target layers `[1, 9, 17, 25, 33]`,
+window 16, 256 anchors, ProposalMix threshold 0.5, gamma 7, learning rate
+`6e-4`, global batch 8, six epochs / 73,326 steps, maximum length 2,048,
+BF16 SDPA, seed 42, and anchor seed 314159.
 
-5L config SHA256:
-  5f8d7b510c6aad8ebdbe5b1e272177234fffc080ecc552eb7cd5ede9d6dc0685
+## Launch one cell
 
-modeling source SHA256:
-  0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d
+Download the proposal and fresh initialization, then launch eight local
+processes. Replace the data and output paths as needed.
+
+```bash
+python -m torch.distributed.run --standalone --nproc_per_node=8 \
+  dedit/repro/training_ablation/train/train_matched_objective.py \
+  --mode gt_joint_fixed \
+  --target-model-path Qwen/Qwen3-4B \
+  --target-model-backend hf \
+  --proposal-model-path checkpoints/qwen3-4b-dflash-100k \
+  --draft-config-path \
+    dedit/repro/training_ablation/train/qwen3-4b-dflash-5l5h.json \
+  --trainable-init-path checkpoints/fresh-editor-5l-seed42 \
+  --train-data-path /path/to/qwen3-4b-100k.jsonl \
+  --expected-total-steps 73326 \
+  --expected-world-size 8 \
+  --expected-global-batch 8 \
+  --save-steps 12221,36663,73326 \
+  --output-dir outputs/training-ablation/full
 ```
 
-Both proposal and fresh init expose 58 tensors and 537,427,200 parameters.
-The runtime is the clean frozen SpecForge worktree at commit
-`8b88ca8622bc5e3451ffe8246069a1b0389527d9`.
-
-## Matched protocol
-
-```text
-data:                 qwen3-4b-100k.jsonl, 99,987 rows
-trainable model:      5L, target layers [1, 9, 17, 25, 33]
-block / proposals:    B16 / 15 future tokens
-anchors:              256
-GT threshold:         0.5
-objective:            pure weighted token CE
-loss decay gamma:     7
-learning rate:        6e-4
-warmup ratio:         0.04
-global batch:         8
-epochs / steps:       6 / 73,326
-steps per epoch:      12,221
-max length:           2,048
-seed / anchor seed:   42 / 314159
-precision:            BF16
-attention:            SDPA
-gate checkpoints:     12,221; 36,663; 73,326
-```
-
-## Training-dynamics artifact
-
-Every cell writes `<output>/trajectory.jsonl`. Full runs append one JSON
-record every 10 optimizer steps, so a completed run has steps 10 through
-73,320. The GT cells record:
-
-```text
-train/gt_fill_rate
-train/gt_overwrite_rate
-```
-
-`gt_joint_fixed/trajectory.jsonl` is directly compatible with
-`docs/iclr2027/figures/plot_gt_preserve_training_dynamics.py` when supplied
-through `--trajectory` and `--skip-hash-check`. The serial smoke refuses to
-pass unless both fields are present, finite, ordered as
-`0 <= overwrite <= fill <= 1`, and the file parses with mode
-`gt_joint_fixed`.
-
-## Required gates
-
-1. Source manifest, Python compilation, shell syntax, checkpoint hashes,
-   tensor inventory, config, runtime commit, and direct CE tests pass.
-2. Each Slurm allocation must pass an allocation-local clean-GPU process
-   check before loading a model.
-3. A serial four-mode two-step H100 smoke proves common data, anchor,
-   proposal, confidence, and within-canvas trajectories.
-4. The smoke proves first-update T2T CE parity within both raw and GT pairs,
-   common M2T CE across joint modes, pure-CE loss identities, and dynamics
-   logging.
-5. Only after the smoke gate passes are four full 100K jobs submitted.
-
-## Paths
-
-```text
-local bundle:
-  /Users/yuglongx/Dflash++/repro/week9/
-    m2t_t2t_gt_preserve_2x2_ce_5l_100k
-
-remote bundle:
-  /fsx/yuglongx/experiments/
-    m2t_t2t_gt_preserve_2x2_ce_5l_100k_20260819_v1
-
-smoke outputs:
-  /fsx/yuglongx/SpecForge/outputs/
-    m2t_t2t_gt_preserve_2x2_ce_5l_100k_smoke_20260819_v1
-
-full outputs:
-  /fsx/yuglongx/SpecForge/outputs/
-    m2t_t2t_gt_preserve_2x2_ce_5l_100k_20260819_v1
-```
+Run the other three internal modes for the remaining cells. The published
+checkpoints and aggregate evaluation are indexed in the sibling `eval/`
+directory.

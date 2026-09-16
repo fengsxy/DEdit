@@ -171,7 +171,7 @@
   },
   "protocol": {
     "block_size": 32,
-    "checkpoint": "/fsx/yuglongx/SpecForge/outputs/gt5_ce_w16_to_w32_3k_20260818_v1/epoch_0_step_3000",
+    "checkpoint": "runs/gt5_ce_w16_to_w32_3k_20260818_v1/epoch_0_step_3000",
     "cuda_graph_scope": {
       "pass1": "one-pass drafter forward, lm_head, and argmax",
       "pass2_to_pass4": "all requested drafter passes plus token-canvas glue"

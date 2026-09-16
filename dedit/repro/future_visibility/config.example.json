@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "target_model": "Qwen/Qwen3-4B",
+  "target_revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+  "manifests": {
+    "general": {
+      "path": "manifests/general_full.json",
+      "sha256": "41bdad27975d6c5a7a68df2742750fdccf6172221e6c5e03718a6e1580c84dd9"
+    },
+    "reasoning_summary": {
+      "path": "manifests/structured_reasoning_summary_n1000.json",
+      "sha256": "94cfb5fa2e48051b56b2da8e20a4a3750e97d24acff739cd36f6e8472b707da7"
+    },
+    "explicit_patch": {
+      "path": "manifests/explicit_patch_n1000.json",
+      "sha256": "2b5714330ee4868eede6e0c68f6944307afd032a0aa6efc5cb3fab930489c227"
+    }
+  },
+  "general_baseline_root": "outputs/reference-baseline",
+  "official_runner_root": "dedit/scripts",
+  "official_runner_sha256": "fe2c5161f4b02f941fb10c2b0323f267b84f9e90eb435679a81ed7da2291856a",
+  "pinned_dflash_repo": "vendor/dflash",
+  "pinned_dflash_commit": "94e4abc5e0c31b67bc1a9d30f1cc34ece28a8756",
+  "domino_checkpoint": "checkpoints/qwen3-4b-domino-800k",
+  "domino_model_sha256": "b62751fc010c76a065f1db193bba17a00066d25ac4366ad382d1673f89f3a5c4",
+  "domino_config_sha256": "146d317735a4280dfbb64668d627c09915512a97a9b2f2811804a1bc6a286328",
+  "domino_code_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
+  "dedit_checkpoint": "checkpoints/qwen3-4b-dedit-w32",
+  "dedit_model_sha256": "de2f65a1a0f8547bc2426a9127bb01ff929f0d60d4594c690c1b9af169c21320",
+  "dedit_config_sha256": "1eb977cd9e17e7b98e801a7dfbc2ed47db15de7405c79bbc2b0826780b238c58",
+  "dedit_code_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
+  "expected_parameters": {
+    "domino": 588250368,
+    "dedit": 537427200
+  },
+  "reference_output_root": "outputs/reference-task-trace",
+  "output_root": "outputs/future-visibility",
+  "comparison": {
+    "classification": "fixed-weight inference-time visibility intervention",
+    "shared_state_source": "DEdit W32 CE pass 1",
+    "trajectory": "DEdit W32 CE pass 3",
+    "common_proposals": 16,
+    "dedit_visible_proposals": 31,
+    "domino_window": 16,
+    "domino_first_shared_token_fixed": true,
+    "treatment": "Passes 2 and 3 retain all target-prefix visibility but use an explicit lower-triangular mask within the realized 32-token proposal canvas.",
+    "control": "Passes 2 and 3 use an explicit all-visible mask over the realized 32-token proposal canvas, matching the treatment's SDPA mask path.",
+    "native_reference": "The original no-mask bidirectional P2/P3 path is retained only to reproduce the frozen CE task table and define the fixed generation trajectory.",
+    "fixed_fields": [
+      "checkpoint weights",
+      "target model and hidden states",
+      "pass-1 proposal",
+      "prompt set and template",
+      "native bidirectional P3 trajectory",
+      "target verifier"
+    ],
+    "claim_boundary": "The explicit-all-visible versus explicit-causal contrast isolates inference-time access to future proposal tokens at fixed weights, states, and SDPA mask path. Because the checkpoint was trained with bidirectional edit attention, aggregate degradation can still include train-test topology shift.",
+    "dedit_training_objective": "ce_p1_plus_ce_p2_all_valid_tokens",
+    "dedit_ce_alpha": 1.0,
+    "dedit_l1_alpha": 0.0,
+    "dedit_num_anchors": 192,
+    "dedit_loss_decay_gamma": 15.0,
+    "dedit_global_step": 3000,
+    "dedit_seed": 42
+  }
+}

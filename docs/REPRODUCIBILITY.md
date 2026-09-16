@@ -1,5 +1,8 @@
 # Reproducibility
 
+Install the environment and pinned evaluator dependency by following
+[`INSTALL.md`](INSTALL.md) before using this protocol.
+
 ## Frozen method identity
 
 The main release covers two target scales:
@@ -75,6 +78,17 @@ The frozen evaluators are target-specific:
 - `dedit/eval/qwen3-8b/` pins Qwen3-8B revision
   `b968826d9c46dd6066d109eabc6255188de91218`.
 
+Download the corresponding W32 checkpoint before running an evaluation:
+
+```bash
+hf download liddlefish/Qwen3-4B-DEdit-800K-W32 \
+  --local-dir checkpoints/qwen3-4b-dedit-w32
+export DEDIT_QWEN3_4B_W32=$PWD/checkpoints/qwen3-4b-dedit-w32
+```
+
+The Hugging Face repositories are private during release preparation and will
+be made public without changing these repository IDs.
+
 They support a target-only baseline and fixed-depth DEdit P1-P4 cells. Greedy
 paper runs used:
 
@@ -86,22 +100,37 @@ paper runs used:
 - CUDA-Graph drafting with eager target verification;
 - two mirrored timing repetitions for each pass depth.
 
-Before a full run:
+Validate the downloaded checkpoint, then run one screen suite:
 
-1. Generate or inspect the 20-prompt screen manifest.
-2. Register the checkpoint with its model, config, and implementation hashes.
+```bash
+python dedit/eval/qwen3-4b/verify_setup.py
+
+OUTPUT_ROOT=$PWD/outputs/qwen3-4b \
+RUN_KIND=screen \
+SUITE=gsm8k \
+NPROC_PER_NODE=1 \
+bash dedit/eval/qwen3-4b/run_suite.sh
+```
+
+Repeat this for all seven suite names in the manifest. Set `NPROC_PER_NODE` to
+the number of local GPUs. After every screen cell passes, rerun with
+`RUN_KIND=full`; full runs use the bundled 2,048-token manifest and mirrored
+P1-P4 timing order.
+
+Before accepting a full run:
+
+1. Inspect the bundled 20-prompt screen manifest.
+2. Verify the checkpoint model, config, implementation, and training state.
 3. Run a target-only baseline in the same environment.
 4. Run P1-P4 on the screen set.
 5. Require target-output parity and one-verification-per-round invariants.
 6. Run the full manifest only after the screen gate passes.
 7. Aggregate mirrored timing repetitions with `summarize_eval.py`.
 
-The evaluator files retain historical method registry entries. Only the DEdit
-checkpoint selected through `EVAL_MODEL_KEY` is required for a DEdit-only run.
-The portable registry is `dedit/configs/models.json`; set
-`DEDIT_QWEN3_4B_W32` or `DEDIT_QWEN3_8B_W32` to the downloaded checkpoint
-directory. The copied frozen bundles preserve their original registries for
-lineage, while the top-level convenience wrapper reads the portable registry.
+Each target-specific evaluator exposes only its selected DEdit W32 checkpoint.
+Set `DEDIT_QWEN3_4B_W32` or `DEDIT_QWEN3_8B_W32` to the downloaded directory.
+The per-target `SOURCE_MANIFEST.sha256` files seal the public evaluator code,
+configuration, and prompt manifests.
 
 ## Result boundary
 

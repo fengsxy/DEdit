@@ -27,7 +27,7 @@
     "global_step": 3000,
     "epoch": 0,
     "params": 1048626432,
-    "model_sha256": "6dfb12d0eeebe085d78d23fc816a481a8b25257fd76891e939a41423c29c697b",
+    "model_sha256": "607707c756a27ff31e30b98cde1530019f92071295df07ead556107cc71f9eac",
     "config_sha256": "13c77d57e696247cc95a4324b00806fab57b85a7fb619bc33a7113764ba6666a",
     "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
     "num_anchors": 192,

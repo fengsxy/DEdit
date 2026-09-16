@@ -5,8 +5,8 @@ then edits that proposal with the same bidirectional model before target
 verification. Later proposal tokens can therefore help repair earlier
 predictions.
 
-This repository is the open-source release candidate for the Qwen3-4B and
-Qwen3-8B experiments. It is based on SpecForge commit
+This repository is the source and reproducibility package for the Qwen3-4B
+and Qwen3-8B experiments. It is based on SpecForge commit
 `0d4f87a29ff335979be017075ce635019bf9abde` and contains the frozen DEdit
 training implementation used by the selected paper checkpoints.
 
@@ -17,25 +17,27 @@ training implementation used by the selected paper checkpoints.
 - W16 and W32 Qwen3-4B/8B drafter configs.
 - Portable launchers for W16 training and weights-only W16-to-W32 continuation.
 - Fixed-depth P1-P4 evaluation code with CUDA-Graph drafter paths.
-- Small paper-result summaries, source hashes, and experiment lineage records.
+- Small paper-result summaries, source hashes, and experiment lineage metadata.
 - Release checks that reject model weights, credentials, oversized files, and
   generated logs from the Git repository.
 
 The full private research archive, paper drafts, Week reports, raw traces,
 training corpora, and model weights are intentionally not stored in Git.
-The separate 27B/agentic project is released in `fengsxy/AgenticSepc`.
+The separate 27B/agentic project is released in
+[`fengsxy/AgenticSepc`](https://github.com/fengsxy/AgenticSepc).
 
 ## Installation
 
-Create an environment suitable for the upstream SpecForge checkout, then:
+Follow [`docs/INSTALL.md`](docs/INSTALL.md) for the tested GPU environment.
+The short form is:
 
 ```bash
 pip install -e .
 ```
 
-The paper runs used Python 3.11, PyTorch 2.9, Transformers 4.57, BF16, and
-SDPA. Exact package snapshots and hardware-specific SGLang setup are described
-in `docs/REPRODUCIBILITY.md`.
+The paper runs used Python 3.11, PyTorch 2.9.1, Transformers 4.57.1, BF16,
+and SDPA. Exact package versions and runtime notes are described in
+[`docs/INSTALL.md`](docs/INSTALL.md).
 
 ## Train DEdit at W16
 
@@ -82,25 +84,37 @@ step start fresh.
 
 ## Evaluate
 
-The exact per-target evaluation implementations are under
-`dedit/eval/qwen3-4b/` and `dedit/eval/qwen3-8b/`. Start with the corresponding
-small screen manifest:
+The exact per-target evaluation implementations and frozen screen/full
+manifests are under `dedit/eval/qwen3-4b/` and `dedit/eval/qwen3-8b/`.
+For example:
 
 ```bash
-python dedit/eval/qwen3-4b/unified_eval.py make-manifest \
-  --max-samples 20 \
-  --out /tmp/dedit-screen.json
+bash dedit/scripts/setup_eval_dependencies.sh
+hf download liddlefish/Qwen3-4B-DEdit-800K-W32 \
+  --local-dir checkpoints/qwen3-4b-dedit-w32
+export DEDIT_QWEN3_4B_W32=$PWD/checkpoints/qwen3-4b-dedit-w32
+python dedit/eval/qwen3-4b/verify_setup.py
+
+OUTPUT_ROOT=$PWD/outputs/qwen3-4b \
+RUN_KIND=screen SUITE=gsm8k NPROC_PER_NODE=1 \
+bash dedit/eval/qwen3-4b/run_suite.sh
 ```
 
-See `docs/REPRODUCIBILITY.md` for checkpoint registration, P1-P4 execution,
-output-parity gates, and full seven-suite aggregation.
+See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) for P1-P4 execution,
+output-parity gates, and full seven-suite aggregation. Automated agents should
+start with [`agent_readme.md`](agent_readme.md).
 
 ## Checkpoints
 
-The selected W32 checkpoints are kept outside Git and will be linked from
-`dedit/checkpoints/README.md` after Hugging Face publication. Their expected
-model hashes are pinned there so an uploaded or downloaded payload can be
-verified independently.
+The paper checkpoints are stored on Hugging Face:
+
+- [Qwen3-4B DEdit W32](https://huggingface.co/liddlefish/Qwen3-4B-DEdit-800K-W32)
+- [Qwen3-8B DEdit W32](https://huggingface.co/liddlefish/Qwen3-8B-DEdit-800K-W32)
+
+These repositories are private while the release is being prepared; the same
+links will become public at release time. See
+[`dedit/checkpoints/README.md`](dedit/checkpoints/README.md) for the complete
+18-checkpoint index, recovery levels, and verification instructions.
 
 ## Terminology
 
@@ -110,5 +124,5 @@ are preserved only where changing them would break exact lineage.
 
 ## License
 
-This release preserves SpecForge's MIT license. See `LICENSE` and
-`docs/upstream/SPECFORGE_README.md`.
+This release preserves SpecForge's MIT license. See `LICENSE` and the
+[upstream SpecForge repository](https://github.com/sgl-project/SpecForge).

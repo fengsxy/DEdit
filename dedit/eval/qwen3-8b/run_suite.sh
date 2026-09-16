@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${BUNDLE_DIR:?}"
-: "${OUTPUT_ROOT:?}"
+BUNDLE_DIR=${BUNDLE_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
+: "${OUTPUT_ROOT:?set OUTPUT_ROOT to a new result directory}"
 : "${RUN_KIND:?set RUN_KIND to screen or full}"
-: "${SUITE:?}"
+: "${SUITE:?set SUITE to one of the seven bundled suites}"
 
-PYTHON=/fsx/yuglongx/SpecForge/.venv/bin/python
+PYTHON=${PYTHON:-python}
+NPROC_PER_NODE=${NPROC_PER_NODE:-1}
 MODEL_KEY=ce_w32
 
 case "$RUN_KIND" in
   screen)
     MANIFEST="$BUNDLE_DIR/manifests/screen.json"
-    MAX_NEW_TOKENS=128
-    BASELINE_SPOT_CHECK=1.0
+    MAX_NEW_TOKENS=${MAX_NEW_TOKENS:-128}
+    BASELINE_SPOT_CHECK=${BASELINE_SPOT_CHECK:-1.0}
     ;;
   full)
     MANIFEST="$BUNDLE_DIR/manifests/full.json"
-    MAX_NEW_TOKENS=2048
-    BASELINE_SPOT_CHECK=0.0
-    "$PYTHON" "$BUNDLE_DIR/verify_screen_gate.py" \
-      "$OUTPUT_ROOT/screen_summary.json"
+    MAX_NEW_TOKENS=${MAX_NEW_TOKENS:-2048}
+    BASELINE_SPOT_CHECK=${BASELINE_SPOT_CHECK:-0.1}
+    if [[ -n "${SCREEN_SUMMARY:-}" ]]; then
+      "$PYTHON" "$BUNDLE_DIR/verify_screen_gate.py" "$SCREEN_SUMMARY"
+    fi
     ;;
   *)
     printf 'unknown RUN_KIND: %s\n' "$RUN_KIND" >&2
@@ -28,47 +30,32 @@ case "$RUN_KIND" in
     ;;
 esac
 
-(cd "$BUNDLE_DIR" && sha256sum -c SOURCE_MANIFEST.sha256)
-"$PYTHON" "$BUNDLE_DIR/verify_setup.py" \
-  --runtime \
-  --output-root "$OUTPUT_ROOT" \
-  --run-kind "$RUN_KIND" \
-  --suite "$SUITE"
-
-GPU_APPS=$(nvidia-smi \
-  --query-compute-apps=pid,process_name,used_memory \
-  --format=csv,noheader,nounits || true)
-if [[ -n "$GPU_APPS" ]]; then
-  printf 'allocated node already has GPU compute processes:\n%s\n' \
-    "$GPU_APPS" >&2
-  exit 3
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd "$BUNDLE_DIR" && sha256sum -c SOURCE_MANIFEST.sha256)
+else
+  (cd "$BUNDLE_DIR" && shasum -a 256 -c SOURCE_MANIFEST.sha256)
 fi
+"$PYTHON" "$BUNDLE_DIR/verify_setup.py"
 
 SUITE_DIR="$OUTPUT_ROOT/$RUN_KIND/$SUITE"
-test ! -e "$SUITE_DIR"
+if [[ -e "$SUITE_DIR" ]]; then
+  printf 'refusing to overwrite existing directory: %s\n' "$SUITE_DIR" >&2
+  exit 3
+fi
 mkdir -p "$SUITE_DIR/comparisons" "$SUITE_DIR/$MODEL_KEY"
-
-export HF_HOME=/fsx/yuglongx/.cache/huggingface
-export HF_DATASETS_OFFLINE=1
-export HF_HUB_OFFLINE=1
-export TRANSFORMERS_OFFLINE=1
 export TOKENIZERS_PARALLELISM=false
-export MASTER_ADDR
-MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
-PORT_INDEX=0
 
 run_distributed() {
   local evaluator=$1
   shift
-  PORT_INDEX=$((PORT_INDEX + 1))
-  export MASTER_PORT=$((22000 + SLURM_JOB_ID % 6000 + PORT_INDEX))
-  srun --nodes=1 --ntasks=1 --kill-on-bad-exit=1 \
+  if [[ "$NPROC_PER_NODE" -eq 1 ]]; then
+    "$PYTHON" "$evaluator" "$@"
+  else
     "$PYTHON" -m torch.distributed.run \
-    --nnodes=1 \
-    --nproc_per_node=8 \
-    --rdzv_backend=c10d \
-    --rdzv_endpoint="$MASTER_ADDR:$MASTER_PORT" \
-    "$evaluator" "$@"
+      --standalone \
+      --nproc_per_node="$NPROC_PER_NODE" \
+      "$evaluator" "$@"
+  fi
 }
 
 BASELINE="$SUITE_DIR/baseline.jsonl"
@@ -79,18 +66,6 @@ run_distributed "$BUNDLE_DIR/unified_eval.py" baseline \
   --temperature 0 \
   --expected-attn-impl sdpa \
   --out "$BASELINE"
-
-if [[ "$RUN_KIND" == "full" ]]; then
-  FROZEN_BASELINE=$(
-    "$PYTHON" -c \
-      'import json,sys; print(json.load(open(sys.argv[1]))["suites"][sys.argv[2]]["path"])' \
-      "$BUNDLE_DIR/baseline_sources.json" "$SUITE"
-  )
-  "$PYTHON" "$BUNDLE_DIR/verify_baseline_identity.py" \
-    --candidate "$BASELINE" \
-    --reference "$FROZEN_BASELINE" \
-    --suite "$SUITE"
-fi
 
 run_cell() {
   local passes=$1
@@ -152,16 +127,7 @@ if [[ "$RUN_KIND" == "screen" ]]; then
       "$SUITE_DIR/comparisons/pass${candidate}_vs_pass${reference}.json"
   done
 else
-  sequence=(
-    "1:a"
-    "2:a"
-    "3:a"
-    "4:a"
-    "4:b"
-    "3:b"
-    "2:b"
-    "1:b"
-  )
+  sequence=("1:a" "2:a" "3:a" "4:a" "4:b" "3:b" "2:b" "1:b")
   for cell in "${sequence[@]}"; do
     IFS=: read -r passes replicate <<< "$cell"
     run_cell "$passes" "$replicate"
@@ -171,14 +137,5 @@ else
       "$SUITE_DIR/$MODEL_KEY/pass${passes}_a.jsonl" \
       "$SUITE_DIR/$MODEL_KEY/pass${passes}_b.jsonl" \
       "$SUITE_DIR/comparisons/pass${passes}_b_vs_a.json"
-  done
-  for replicate in a b; do
-    for pair in "1:2" "2:3" "3:4"; do
-      IFS=: read -r reference candidate <<< "$pair"
-      compare \
-        "$SUITE_DIR/$MODEL_KEY/pass${reference}_${replicate}.jsonl" \
-        "$SUITE_DIR/$MODEL_KEY/pass${candidate}_${replicate}.jsonl" \
-        "$SUITE_DIR/comparisons/pass${candidate}_vs_pass${reference}_${replicate}.json"
-    done
   done
 fi

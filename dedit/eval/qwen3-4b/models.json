@@ -1,6 +1,7 @@
 {
   "ce_w32": {
-    "checkpoint": "/fsx/yuglongx/SpecForge/outputs/gt5_ce_w16_to_w32_3k_20260818_v1/epoch_0_step_3000",
+    "checkpoint_env": "DEDIT_QWEN3_4B_W32",
+    "hf_repo": "liddlefish/Qwen3-4B-DEdit-800K-W32",
     "display": "DEdit CE W16 to W32 step 3000",
     "role": "direct_from_w16_ce",
     "window": 32,

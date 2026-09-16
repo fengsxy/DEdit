@@ -1,54 +1,34 @@
-# GT5 CE W32 P1-P4 Seven-Suite Evaluation
+# Qwen3-4B P1-P4 evaluation
 
-This bundle evaluates the single Qwen3-4B DEdit CE W32 step-3000 checkpoint
-at inference depths P1, P2, P3, and P4.
+This directory reproduces the fixed-depth P1-P4 evaluation of
+[Qwen3-4B DEdit W32](https://huggingface.co/liddlefish/Qwen3-4B-DEdit-800K-W32).
+The repository may require Hugging Face authentication during release
+preparation; its URL will not change when made public.
 
-## Frozen Protocol
+The frozen target is `Qwen/Qwen3-4B` at revision
+`1cfa9a7208912126459214e8b04321603b3df60c`. The bundled `screen.json` and
+`full.json` manifests contain the exact seven-suite prompt selections.
 
-```text
-target: Qwen3-4B @ 1cfa9a7208912126459214e8b04321603b3df60c
-drafter: DEdit 5L CE, direct W16-to-W32 continuation
-checkpoint: gt5_ce_w16_to_w32_3k_20260818_v1/epoch_0_step_3000
-window: W32 (31 proposed tokens)
-decode modes: P1, P2, P3, P4
-temperature: 0
-template: enable_thinking=false
-target verifications per round: 1
-P1 graph: complete one-pass drafter forward, lm_head, and argmax
-P2-P4 graph: all requested drafter passes plus token-canvas glue
-target verifier: eager
-suites: GSM8K, MATH-500, AIME25, HumanEval, MBPP,
-        LiveCodeBench-1055, MT-Bench
-screen: 20 fixed prompts per suite, 128 generated tokens
-full: 3,405 prompts / 3,485 responses, 2,048 generated tokens
+```bash
+bash dedit/scripts/setup_eval_dependencies.sh
+hf download liddlefish/Qwen3-4B-DEdit-800K-W32 \
+  --local-dir checkpoints/qwen3-4b-dedit-w32
+export DEDIT_QWEN3_4B_W32=$PWD/checkpoints/qwen3-4b-dedit-w32
+
+python dedit/eval/qwen3-4b/verify_setup.py
+
+OUTPUT_ROOT=$PWD/outputs/qwen3-4b \
+RUN_KIND=screen \
+SUITE=gsm8k \
+NPROC_PER_NODE=1 \
+bash dedit/eval/qwen3-4b/run_suite.sh
 ```
 
-Each full suite job uses symmetric timing order:
+Set `NPROC_PER_NODE` to the number of local GPUs. Screen runs use 20 prompts
+and 128 generated tokens. Full runs use all 3,405 prompts / 3,485 response
+turns, 2,048 generated tokens, and symmetric P1-P4 timing repeats.
 
-```text
-P1a -> P2a -> P3a -> P4a -> P4b -> P3b -> P2b -> P1b
-```
-
-All pass depths share one target-only baseline. P1 uses the one-pass CUDA
-Graph implementation; P2-P4 use the recursive multipass CUDA Graph
-implementation. This keeps the drafter graph boundary appropriate to each
-pass count while preserving one eager target verification per round.
-
-## Gates
-
-1. Verify the formal training checkpoint, serialized CE-only arguments,
-   launch manifest, implementation hash, and frozen baseline cache.
-2. Run seven independent 20x128 screen jobs.
-3. Require complete P1-P4 input/output parity and valid metrics.
-4. Run seven independent full 2048-token jobs.
-5. Aggregate symmetric timing repeats and archive result hashes.
-
-## Paths
-
-```text
-remote bundle:
-  /fsx/yuglongx/experiments/gt5_ce_w32_p1_p4_eval_20260818_v1
-remote output:
-  /fsx/yuglongx/SpecForge/outputs/
-    gt5_ce_w32_p1_p4_7suite_2048_eval_20260818_v1
-```
+The model SHA-256 is
+`de2f65a1a0f8547bc2426a9127bb01ff929f0d60d4594c690c1b9af169c21320`.
+The W32 checkpoint is a 3,000-update weights-only continuation from W16 with a
+fresh optimizer and scheduler.

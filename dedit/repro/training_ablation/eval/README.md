@@ -1,85 +1,67 @@
-# Matched 5L Token-CE Training-Design 2x2 Full Evaluation
+# Matched 5L training-design evaluation
 
-This bundle evaluates the new 5L version of the original four-cell
-training-design factorial under the same paper-standard protocol used for the
-completed 3L CE table.
+This directory evaluates the four Qwen3-4B 100K cells under one fixed
+seven-suite protocol. Public prose uses ProposalMix; historical JSON keys and
+training modes retain `gt_preserve` for checkpoint compatibility.
 
-## Scientific identity
+## Checkpoints
 
-```text
-target:             Qwen3-4B revision 1cfa9a7...
-proposal:           frozen canonical 5L DFlash 100K
-proposal SHA256:    2c40ecbb74fee5f23614dd552a96f9313e6fddc27e8857b9868009b88ec492bb
-editors:            four matched 5L token-CE 100K step-73,326 checkpoints
-parameters/model:   537,427,200
-target layers:      [1, 9, 17, 25, 33]
-suite coverage:     all 3,405 prompts / 3,485 response turns
-LiveCodeBench:      all 1,055 prompts / 1,055 response turns
-generation cap:     2,048 tokens
-decode:             greedy, enable_thinking=False, first EOS
-geometry:           B16 / 15 draft tokens
-verification:       one target verification per speculative round
-graph scope:        frozen proposal + separate editor + token-canvas glue
+- Proposal:
+  [DFlash 100K](https://huggingface.co/liddlefish/Qwen3-4B-DFlash-100K)
+- [Full](https://huggingface.co/liddlefish/Qwen3-4B-DEdit-100K-Ablation-Full)
+- [Minus joint](https://huggingface.co/liddlefish/Qwen3-4B-DEdit-100K-Ablation-Minus-Joint)
+- [Minus ProposalMix](https://huggingface.co/liddlefish/Qwen3-4B-DEdit-100K-Ablation-Minus-ProposalMix)
+- [Minus both](https://huggingface.co/liddlefish/Qwen3-4B-DEdit-100K-Ablation-Minus-Both)
+
+Download them into the relative locations recorded by `methods.json`, or edit
+that file to use equivalent local paths. The repository IDs remain unchanged
+when the currently private checkpoints become public.
+
+```bash
+hf download liddlefish/Qwen3-4B-DFlash-100K \
+  --local-dir checkpoints/qwen3-4b-dflash-100k
+hf download liddlefish/Qwen3-4B-DEdit-100K-Ablation-Full \
+  --local-dir checkpoints/training-ablation/full
+hf download liddlefish/Qwen3-4B-DEdit-100K-Ablation-Minus-Joint \
+  --local-dir checkpoints/training-ablation/minus-joint
+hf download liddlefish/Qwen3-4B-DEdit-100K-Ablation-Minus-ProposalMix \
+  --local-dir checkpoints/training-ablation/minus-proposalmix
+hf download liddlefish/Qwen3-4B-DEdit-100K-Ablation-Minus-Both \
+  --local-dir checkpoints/training-ablation/minus-both
 ```
 
-## Factorial mapping
+## Protocol
 
-| Paper row | Joint | GT-Preserve | Mode | Train job |
-|---|---:|---:|---|---:|
-| Full | + | + | `gt_joint_fixed` | 7302 |
-| - joint training | - | + | `gt_t2t_only` | 7301 |
-| - GT-Preserve | + | - | `joint_fixed` | 7300 |
-| - both | - | - | `t2t_only` | 7299 |
+All cells use Qwen3-4B revision
+`1cfa9a7208912126459214e8b04321603b3df60c`, five draft layers, target layers
+`[1, 9, 17, 25, 33]`, B16 / 15 proposals, greedy decoding,
+`enable_thinking=False`, one eager target verification per round, all 3,405
+prompts / 3,485 response turns, and a 2,048-token cap.
 
-GT-Preserve changes only the pass-2 input canvas. Every enabled branch uses
-hard-label token CE over all valid non-anchor positions with gamma-7
-positional weighting. Joint cells optimize `L_T2T + L_M2T`; the other cells
-optimize `L_T2T`.
+## Minimal smoke
 
-## Dependency graph
+```bash
+bash dedit/scripts/setup_eval_dependencies.sh
+export UE_METHODS=$PWD/dedit/repro/training_ablation/eval/methods.json
 
-Evaluation is split by `method x suite` so completed cells do not wait for the
-slowest training run:
+python dedit/repro/training_ablation/eval/unified_eval.py baseline \
+  --manifest dedit/repro/training_ablation/eval/manifests/smoke.json \
+  --suite gsm8k \
+  --max-new-tokens 128 \
+  --expected-attn-impl sdpa \
+  --out outputs/ablation-smoke/baseline.jsonl
 
-1. Each method has one 1-prompt graph/eager smoke. A running train job is
-   attached with `afterok`; an already completed train job is revalidated and
-   submitted without a stale dependency.
-2. The method's seven full-suite jobs depend on its smoke.
-3. One CPU reconcile job per suite waits for all four methods and requires
-   exact target-output parity across cells and captures.
-4. The final summary waits for all seven reconcile jobs.
-
-Each full cell is captured twice (`a`, `b`) and both captures are pooled.
-
-## Integrity gates
-
-- `verify_setup.py` checks the source manifest, target revision, full prompt
-  hashes/counts, 5L config and parameter inventory, proposal hash, final editor
-  training mode/state/recipe, and the suite's cached target baseline.
-- Each smoke computes and freezes the final editor SHA256. Every downstream
-  suite job rehashes the editor and must match that record.
-- Each method smoke requires target-baseline parity and Full-CG/eager parity.
-- `verify_cell.py` checks every response key, graph flag, parameter count,
-  verifier count, and acceptance-length bound.
-- Suite reconciliation requires target-output parity across all four cells and
-  both captures before the final table can be generated.
-
-The target baselines are reused from the byte-identical full manifest in the
-completed 3L Probability-L1 Full-CG evaluation. They contain target-policy
-outputs only and are independent of drafter depth or editor objective.
-
-## Paths
-
-```text
-local bundle:
-  /Users/yuglongx/Dflash++/repro/week9/
-    m2t_t2t_gt_preserve_2x2_ce_5l_full_eval_20260819
-
-remote bundle:
-  /fsx/yuglongx/experiments/
-    m2t_t2t_gt_preserve_2x2_ce_5l_full_eval_20260819_v1
-
-remote output:
-  /fsx/yuglongx/SpecForge/outputs/
-    m2t_t2t_gt_preserve_2x2_ce_5l_full_eval_20260819_v1
+python dedit/repro/training_ablation/eval/unified_eval.py run \
+  --manifest dedit/repro/training_ablation/eval/manifests/smoke.json \
+  --suite gsm8k \
+  --model m2ce_full \
+  --decode-mode pass2 \
+  --cross-pair-full-graph \
+  --max-new-tokens 128 \
+  --expected-attn-impl sdpa \
+  --baseline-from outputs/ablation-smoke/baseline.jsonl \
+  --baseline-spot-check 1 \
+  --out outputs/ablation-smoke/full.jsonl
 ```
+
+The released aggregate result is in `summary.md` and `summary.json`.

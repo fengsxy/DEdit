@@ -69,7 +69,7 @@
   "protocol": {
     "block_size": 16,
     "capture_schedule": "two independent Full-CG captures (a,b) per method and suite",
-    "comparison": "joint M2T supervision x GT-Preserve canvas",
+    "comparison": "joint M2T supervision x ProposalMix canvas",
     "cuda_graph_scope": "frozen 5L proposal + separate 5L editor + token-canvas glue",
     "drafter_layers": 5,
     "drafter_parameters": 537427200,

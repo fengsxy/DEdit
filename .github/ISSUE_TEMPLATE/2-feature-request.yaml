@@ -7,8 +7,8 @@ body:
   attributes:
     label: Checklist
     options:
-    - label: 1. If the issue you raised is not a feature but a question, please raise a discussion at https://github.com/sgl-project/SpecForge/discussions/new/choose Otherwise, it will be closed.
-    - label: 2. Please use English, otherwise it will be closed.
+    - label: 1. I have checked that this request is not already covered by the DEdit reproducibility guide.
+    - label: 2. Please use English so the public discussion remains accessible.
 - type: textarea
   attributes:
     label: Motivation

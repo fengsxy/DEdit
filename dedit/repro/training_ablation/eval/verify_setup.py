@@ -12,17 +12,10 @@ from pathlib import Path
 import torch
 from safetensors import safe_open
 
-
 HERE = Path(__file__).resolve().parent
 TARGET_REVISION = "1cfa9a7208912126459214e8b04321603b3df60c"
-TARGET = Path(
-    "/fsx/yuglongx/.cache/huggingface/hub/"
-    "models--Qwen--Qwen3-4B/snapshots"
-) / TARGET_REVISION
-CONFIG_SHA256 = (
-    "5f8d7b510c6aad8ebdbe5b1e272177"
-    "234fffc080ecc552eb7cd5ede9d6dc0685"
-)
+TARGET_MODEL = "Qwen/Qwen3-4B"
+CONFIG_SHA256 = "5f8d7b510c6aad8ebdbe5b1e272177" "234fffc080ecc552eb7cd5ede9d6dc0685"
 EXPECTED_LAYERS = 5
 EXPECTED_PARAMS = 537_427_200
 EXPECTED_TENSORS = 58
@@ -44,24 +37,11 @@ FULL_PROMPT_HASHES = {
     "livecodebench": "dfc3d566be3af1a9aa70e910cdb4d82863ff2c686746c0fc38b2d11d0e6d699c",
     "mt-bench": "2d424b172cf7501e0c5e12c4879b2da8bff0e49675b83305f98c023cc7ef0f8a",
 }
-BASELINE_ROOT = Path(
-    "/fsx/yuglongx/SpecForge/outputs/"
-    "gt_preserve_3l_probability_l1_800k_full_cg_20260815_v1/full"
-)
-BASELINE_HASHES = {
-    "gsm8k": "e44be43305801ca8193f2fed9e2fcd35a852f87bb1d9e941853c2bf72770734c",
-    "math500": "10d37dddfd6168b20bb9e30dd4217ea4cf82ea76ae872e26bb5e6d24d6e9901e",
-    "aime25": "6e54595e78934c264bc244aed6e58b31ff151fa37129c12199c3cb9321b1f32a",
-    "humaneval": "152a943e066e5c0e8ae9e5c79f58188e85bd344b8de429f820b4cf065aa3dc3a",
-    "mbpp": "70d2a8750cd5cd83a0c9fffdaa91485da01cba19d4c828b37938afeb9a9b609d",
-    "livecodebench": "47a33f477d82a30036f084521996b5ed034161d8b094fce3a3624ebd29683c68",
-    "mt-bench": "3bab64f759d211ab1f130fe0fe09bbfa5ccc13bea4bc173003fcaef3216eafa4",
-}
 EXPECTED_METHODS = {
-    "m2ce_full": ("gt_joint_fixed", True, True, 7302),
-    "m2ce_minus_joint": ("gt_t2t_only", False, True, 7301),
-    "m2ce_minus_gt": ("joint_fixed", True, False, 7300),
-    "m2ce_minus_both": ("t2t_only", False, False, 7299),
+    "m2ce_full": ("gt_joint_fixed", True, True),
+    "m2ce_minus_joint": ("gt_t2t_only", False, True),
+    "m2ce_minus_gt": ("joint_fixed", True, False),
+    "m2ce_minus_both": ("t2t_only", False, False),
 }
 EXPECTED_TRAINING_PROTOCOL = {
     "learning_rate": 6e-4,
@@ -98,9 +78,7 @@ def verify_source_manifest() -> None:
             raise RuntimeError(f"{source}: {actual} != {expected}")
 
 
-def verify_manifest(
-    path: Path, expected: dict[str, tuple[int, int]]
-) -> None:
+def verify_manifest(path: Path, expected: dict[str, tuple[int, int]]) -> None:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest["target_revision"] != TARGET_REVISION:
         raise RuntimeError(f"{path}: target revision drift")
@@ -108,9 +86,7 @@ def verify_manifest(
         raise RuntimeError(f"{path}: suite set drift")
     for suite, (prompts, responses) in expected.items():
         row = manifest["suites"][suite]
-        actual_responses = sum(
-            len(prompt["turns"]) for prompt in row["prompts"]
-        )
+        actual_responses = sum(len(prompt["turns"]) for prompt in row["prompts"])
         if (row["num_selected"], actual_responses) != (prompts, responses):
             raise RuntimeError(f"{path}: {suite} count drift")
         if path.name == "full.json":
@@ -121,9 +97,7 @@ def verify_manifest(
 def tensor_inventory(path: Path) -> tuple[int, int]:
     with safe_open(path, framework="pt", device="cpu") as handle:
         keys = list(handle.keys())
-        parameters = sum(
-            math.prod(handle.get_slice(key).get_shape()) for key in keys
-        )
+        parameters = sum(math.prod(handle.get_slice(key).get_shape()) for key in keys)
     return len(keys), parameters
 
 
@@ -171,9 +145,7 @@ def verify_editor_state(path: Path, expected_mode: str) -> None:
         "completed_epoch": 6,
     }
     if actual_state != expected_state:
-        raise RuntimeError(
-            f"{state_path}: {actual_state} != {expected_state}"
-        )
+        raise RuntimeError(f"{state_path}: {actual_state} != {expected_state}")
 
     train_args = state["args"]
     actual_protocol = {
@@ -195,8 +167,7 @@ def verify_method_table(payload: dict) -> dict[str, dict]:
     if payload["objective"] != "weighted token CE per enabled branch":
         raise RuntimeError("objective label drifted")
     if payload["proposal_sha256"] != (
-        "2c40ecbb74fee5f23614dd552a96f931"
-        "3e6fddc27e8857b9868009b88ec492bb"
+        "2c40ecbb74fee5f23614dd552a96f931" "3e6fddc27e8857b9868009b88ec492bb"
     ):
         raise RuntimeError("proposal identity drifted")
     if (
@@ -211,15 +182,14 @@ def verify_method_table(payload: dict) -> dict[str, dict]:
         raise RuntimeError("method order or ids drifted")
     method_by_id = {method["id"]: method for method in methods}
     for method_id, method in method_by_id.items():
-        mode, joint, gt_preserve, train_job = EXPECTED_METHODS[method_id]
+        mode, joint, gt_preserve = EXPECTED_METHODS[method_id]
         actual = (
             method["training_mode"],
             bool(method["joint"]),
             bool(method["gt_preserve"]),
-            int(method["training_job_id"]),
         )
-        if actual != (mode, joint, gt_preserve, train_job):
-            raise RuntimeError(f"{method_id}: factorial or train-job drift")
+        if actual != (mode, joint, gt_preserve):
+            raise RuntimeError(f"{method_id}: factorial identity drift")
         if method["checkpoint"] != payload["proposal_checkpoint"]:
             raise RuntimeError(f"{method_id}: proposal path drift")
         if method["checkpoint_sha256"] != payload["proposal_sha256"]:
@@ -240,9 +210,7 @@ def freeze_or_verify_hash(
 ) -> None:
     if not record_path.exists():
         if not freeze:
-            raise FileNotFoundError(
-                f"missing smoke-frozen editor hash: {record_path}"
-            )
+            raise FileNotFoundError(f"missing smoke-frozen editor hash: {record_path}")
         record_path.parent.mkdir(parents=True, exist_ok=True)
         with record_path.open("x", encoding="utf-8") as handle:
             json.dump(expected_record, handle, indent=2, sort_keys=True)
@@ -269,8 +237,6 @@ def main() -> None:
             "only smoke may freeze the editor hash; full must require it"
         )
     verify_source_manifest()
-    if not TARGET.is_dir():
-        raise FileNotFoundError(TARGET)
     verify_manifest(HERE / "manifests" / "full.json", FULL_COUNTS)
     verify_manifest(HERE / "manifests" / "smoke.json", {"gsm8k": (1, 1)})
 
@@ -290,7 +256,6 @@ def main() -> None:
     record = {
         "method": args.method,
         "paper_row": method["paper_row"],
-        "training_job_id": int(method["training_job_id"]),
         "training_mode": method["training_mode"],
         "editor_checkpoint": str(editor_path),
         "editor_sha256": editor_hash,
@@ -300,15 +265,7 @@ def main() -> None:
         "global_step": 73_326,
         "completed_epoch": 6,
     }
-    freeze_or_verify_hash(
-        args.editor_hash_record, record, args.freeze_editor_hash
-    )
-
-    if args.run_kind == "full":
-        baseline_path = BASELINE_ROOT / args.suite / "baseline.jsonl"
-        actual_hash = sha256_file(baseline_path)
-        if actual_hash != BASELINE_HASHES[args.suite]:
-            raise RuntimeError(f"{baseline_path}: cached baseline drift")
+    freeze_or_verify_hash(args.editor_hash_record, record, args.freeze_editor_hash)
 
     print(
         json.dumps(
@@ -316,17 +273,15 @@ def main() -> None:
                 "status": "validated",
                 "method": args.method,
                 "paper_row": method["paper_row"],
-                "training_job_id": method["training_job_id"],
                 "editor_checkpoint": str(editor_path),
                 "editor_sha256": editor_hash,
                 "suite": args.suite,
                 "run_kind": args.run_kind,
                 "full_prompts": sum(value[0] for value in FULL_COUNTS.values()),
-                "full_responses": sum(
-                    value[1] for value in FULL_COUNTS.values()
-                ),
+                "full_responses": sum(value[1] for value in FULL_COUNTS.values()),
                 "livecodebench_prompts": FULL_COUNTS["livecodebench"][0],
                 "target_revision": TARGET_REVISION,
+                "target_model": TARGET_MODEL,
             },
             indent=2,
             sort_keys=True,

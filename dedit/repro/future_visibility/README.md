@@ -51,16 +51,15 @@ test because both arms receive exactly the same P1 input.
 planned -> code-ready -> smoke-passed -> full-running -> evaluated -> reported
 ```
 
-Current state: `reported`. See `LAUNCH_STATUS.md` for job IDs and the result
-summary. Final local artifacts are under `results/final_20260819_v1/`.
+Current state: `reported`. Aggregate outputs and selected examples are under
+`results/final_20260819_v1/`.
 
-## Paths
+## Reproduction inputs
 
-```text
-remote bundle:
-  /fsx/yuglongx/experiments/
-    dedit_ce_future_visibility_counterfactual_20260818_v1
-remote output:
-  /fsx/yuglongx/SpecForge/outputs/
-    dedit_ce_future_visibility_counterfactual_20260818_v1
-```
+Start from `config.example.json`. Download
+[Qwen3-4B DEdit W32](https://huggingface.co/liddlefish/Qwen3-4B-DEdit-800K-W32)
+and
+[Qwen3-4B Domino 800K](https://huggingface.co/liddlefish/Qwen3-4B-Domino-800K),
+then replace the relative checkpoint and trace-manifest locations with local
+paths. The raw task traces are intentionally excluded from Git; the released
+aggregate result is sealed by `SOURCE_MANIFEST.sha256`.

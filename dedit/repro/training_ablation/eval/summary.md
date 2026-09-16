@@ -6,16 +6,16 @@ Paper-standard protocol: seven complete suites, 3,405 prompts / 3,485 response t
 |---|---:|---:|---:|---:|
 | Full | + | + | 5.4989 | - |
 | - joint training | - | + | 5.4141 | -0.0848 |
-| - GT-Preserve | + | - | 5.3549 | -0.1440 |
+| - ProposalMix | + | - | 5.3549 | -0.1440 |
 | - both | - | - | 5.2423 | -0.2565 |
 
 | Effect | Delta tau |
 |---|---:|
-| Joint under GT-Preserve | +0.0848 |
-| GT-Preserve under joint training | +0.1440 |
+| Joint under ProposalMix | +0.0848 |
+| ProposalMix under joint training | +0.1440 |
 | Factorial interaction | -0.0277 |
 
-| Suite | Full | - joint | - GT-Preserve | - both |
+| Suite | Full | - joint | - ProposalMix | - both |
 |---|---:|---:|---:|---:|
 | gsm8k | 5.6991 | 5.6088 | 5.5300 | 5.4000 |
 | math500 | 6.8798 | 6.7555 | 6.6548 | 6.5402 |
