@@ -73,6 +73,20 @@ def parse_args():
         help="Attention backend for draft model.",
     )
     model_group.add_argument(
+        "--pass1-attention-mode",
+        type=str,
+        default="bidirectional",
+        choices=["bidirectional", "causal"],
+        help="Intra-block visibility for pass 1.",
+    )
+    model_group.add_argument(
+        "--pass2-attention-mode",
+        type=str,
+        default="bidirectional",
+        choices=["bidirectional", "causal"],
+        help="Intra-block visibility for the OPUT refinement pass.",
+    )
+    model_group.add_argument(
         "--trust-remote-code", action="store_true", help="Trust remote code"
     )
     model_group.add_argument(
@@ -121,6 +135,92 @@ def parse_args():
         default=None,
         help="LM head weight key in the target model. Default: 'lm_head.weight'.",
     )
+    model_group.add_argument(
+        "--oput",
+        action="store_true",
+        help="Enable OPUT (On-Policy Unmasking Training): second forward pass on "
+        "model's own predictions to learn self-correction.",
+    )
+    model_group.add_argument(
+        "--oput-mode",
+        type=str,
+        default="standard",
+        choices=["standard", "gt_guided"],
+        help="OPUT variant: 'standard' = pass2 input is all pass-1 preds, loss on all; "
+        "'gt_guided' = pass2 input replaces high-conf positions with GT, loss only on remaining.",
+    )
+    model_group.add_argument(
+        "--oput-conf-threshold",
+        type=float,
+        default=0.5,
+        help="For gt_guided mode: confidence threshold above which positions get GT input.",
+    )
+    model_group.add_argument(
+        "--oput-pass1-loss",
+        type=str,
+        default="high",
+        choices=["all", "high"],
+        help="For gt_guided mode: apply pass-1 loss on all positions or only "
+        "high-confidence positions.",
+    )
+    model_group.add_argument(
+        "--oput-pass2-loss",
+        type=str,
+        default="low",
+        choices=["all", "low"],
+        help="For gt_guided mode: apply pass-2 loss on all positions or only "
+        "low-confidence positions.",
+    )
+    model_group.add_argument(
+        "--oput-pass2-fill",
+        type=str,
+        default="mask",
+        choices=["mask", "token", "mixed"],
+        help="For gt_guided mode: fill low-conf pass-2 positions with MASK, pass-1 preds "
+        "(token), or mixed (mid-conf preds + lowest-conf MASK).",
+    )
+    model_group.add_argument(
+        "--oput-mixed-threshold",
+        type=float,
+        default=0.2,
+        help="For gt_guided mixed fill: conf above this uses pass-1 pred, below stays MASK.",
+    )
+    model_group.add_argument(
+        "--ce-alpha",
+        type=float,
+        default=1.0,
+        help="Coefficient on the original hard-label CE objective.",
+    )
+    model_group.add_argument(
+        "--l1-alpha",
+        type=float,
+        default=0.0,
+        help=(
+            "Coefficient on the full probability L1 distance "
+            "sum_v |p_draft(v)-p_target(v)|."
+        ),
+    )
+    model_group.add_argument(
+        "--l1-scope",
+        type=str,
+        default="all",
+        choices=["all", "high_conf", "overwrite"],
+        help="L1 token scope: all valid supervised positions, high-confidence "
+        "positions, or true high-confidence GT overwrites.",
+    )
+    model_group.add_argument(
+        "--l1-pass",
+        type=str,
+        default="both",
+        choices=["pass1", "pass2", "both"],
+        help="Apply probability L1 to pass 1, pass 2, or both.",
+    )
+    model_group.add_argument(
+        "--l1-token-chunk-size",
+        type=int,
+        default=64,
+        help="Selected-token chunk size used to materialize target vocabulary logits.",
+    )
 
     dataset_group = parser.add_argument_group("dataset")
     dataset_group.add_argument("--train-data-path", type=str, required=True)
@@ -144,6 +244,24 @@ def parse_args():
     training_group.add_argument("--accumulation-steps", type=int, default=1)
     training_group.add_argument("--seed", type=int, default=42)
     training_group.add_argument("--resume", action="store_true")
+    training_group.add_argument(
+        "--init-checkpoint",
+        type=str,
+        default=None,
+        help=(
+            "Load draft model weights from this checkpoint while starting a fresh "
+            "optimizer, scheduler, epoch, and global step."
+        ),
+    )
+    training_group.add_argument(
+        "--stop-after-step",
+        type=int,
+        default=None,
+        help=(
+            "Stop after this global step without changing the scheduler's planned "
+            "total steps. The stopping step is checkpointed before exit."
+        ),
+    )
 
     output_group = parser.add_argument_group("output")
     output_group.add_argument("--output-dir", type=str, required=True)
@@ -348,6 +466,7 @@ def record_metrics(
     args,
     loss: float,
     accuracy: float,
+    loss_metrics,
     global_step: int,
     tracker,
     optimizer,
@@ -361,9 +480,24 @@ def record_metrics(
 
     logdict[f"{mode}/loss"] = loss
     logdict[f"{mode}/accuracy"] = accuracy
+    for name, value in loss_metrics.items():
+        logdict[f"{mode}/{name}"] = value
+
+    valid_tokens = max(loss_metrics["valid_tokens"], 1e-6)
+    selected_fraction = loss_metrics["l1_selected_tokens"] / valid_tokens
+    high_conf_fraction = loss_metrics["high_conf_tokens"] / valid_tokens
+    overwrite_fraction = loss_metrics["overwrite_tokens"] / valid_tokens
+    logdict[f"{mode}/l1_selected_fraction"] = selected_fraction
+    logdict[f"{mode}/high_conf_fraction"] = high_conf_fraction
+    logdict[f"{mode}/overwrite_fraction"] = overwrite_fraction
 
     print_on_rank0(
-        f"{mode.capitalize()} - Step {global_step} [{global_step}/{args.num_epochs * len(train_dataloader) // args.accumulation_steps}?], Loss: {loss:.4f}, Acc: {accuracy:.4f}"
+        f"{mode.capitalize()} - Step {global_step} "
+        f"[{global_step}/{args.num_epochs * len(train_dataloader) // args.accumulation_steps}?], "
+        f"Loss: {loss:.4f}, CE: {loss_metrics['ce_loss']:.4f}, "
+        f"L1: {loss_metrics['l1_loss']:.4f}, Acc: {accuracy:.4f}, "
+        f"L1 tokens: {selected_fraction:.4f}, "
+        f"high-conf: {high_conf_fraction:.4f}, overwrite: {overwrite_fraction:.4f}"
     )
 
     tracker.log(logdict, step=global_step)
@@ -383,6 +517,10 @@ def main():
     )
 
     args = parse_args()
+    if args.resume and args.init_checkpoint:
+        raise ValueError("--resume and --init-checkpoint are mutually exclusive")
+    if args.init_checkpoint and not os.path.isdir(args.init_checkpoint):
+        raise FileNotFoundError(args.init_checkpoint)
     set_seed(args.seed)
 
     init_distributed(timeout=args.dist_timeout, tp_size=args.tp_size)
@@ -425,6 +563,38 @@ def main():
                 f"Will resume from epoch {resume_state['epoch']}, "
                 f"step {resume_state['global_step']}"
             )
+    elif args.init_checkpoint:
+        source_config = AutoConfig.from_pretrained(args.init_checkpoint)
+        target_config = draft_model.config
+        architecture_fields = (
+            "hidden_size",
+            "intermediate_size",
+            "num_attention_heads",
+            "num_hidden_layers",
+            "num_key_value_heads",
+            "num_target_layers",
+            "vocab_size",
+        )
+        for field in architecture_fields:
+            source_value = getattr(source_config, field, None)
+            target_value = getattr(target_config, field, None)
+            if source_value != target_value:
+                raise ValueError(
+                    f"init checkpoint architecture mismatch for {field}: "
+                    f"{source_value!r} != {target_value!r}"
+                )
+        loaded_model = DFlashDraftModel.from_pretrained(
+            args.init_checkpoint, torch_dtype=torch.bfloat16
+        )
+        draft_model.load_state_dict(loaded_model.state_dict(), strict=True)
+        del loaded_model
+        print_on_rank0(
+            "Loaded draft model weights-only initialization from "
+            f"{args.init_checkpoint}: "
+            f"W{getattr(source_config, 'block_size', 'unknown')} -> "
+            f"W{getattr(target_config, 'block_size', 'unknown')}; "
+            "optimizer/scheduler/global_step remain fresh"
+        )
 
     tokenizer = AutoTokenizer.from_pretrained(args.target_model_path)
 
@@ -447,6 +617,21 @@ def main():
     steps_per_epoch = math.ceil(len(train_dataloader) / args.accumulation_steps)
     total_steps = args.num_epochs * steps_per_epoch
     print_on_rank0(f"Total training steps: {total_steps}")
+    if args.stop_after_step is not None:
+        if args.stop_after_step <= 0:
+            raise ValueError("--stop-after-step must be positive")
+        if args.stop_after_step > total_steps:
+            raise ValueError(
+                f"--stop-after-step={args.stop_after_step} exceeds "
+                f"planned total_steps={total_steps}"
+            )
+        print_on_rank0(
+            f"Training will stop after global step {args.stop_after_step}; "
+            f"scheduler remains planned for {total_steps} steps"
+        )
+
+    device = get_local_device()
+    device_type = device.type
 
     print_on_rank0("Loading target embeddings and head...")
     target_components = TargetEmbeddingsAndHead.from_pretrained(
@@ -468,6 +653,20 @@ def main():
         loss_decay_gamma=args.loss_decay_gamma,
         loss_type=args.loss_type,
         dpace_alpha=args.dpace_alpha,
+        oput=args.oput,
+        oput_mode=args.oput_mode,
+        oput_conf_threshold=args.oput_conf_threshold,
+        oput_pass1_loss=args.oput_pass1_loss,
+        oput_pass2_loss=args.oput_pass2_loss,
+        oput_pass2_fill=args.oput_pass2_fill,
+        oput_mixed_threshold=args.oput_mixed_threshold,
+        pass1_attention_mode=args.pass1_attention_mode,
+        pass2_attention_mode=args.pass2_attention_mode,
+        ce_alpha=args.ce_alpha,
+        l1_alpha=args.l1_alpha,
+        l1_scope=args.l1_scope,
+        l1_pass=args.l1_pass,
+        l1_token_chunk_size=args.l1_token_chunk_size,
     )
 
     # Wrap each transformer block as its own FSDP unit so that all-gather /
@@ -535,7 +734,10 @@ def main():
     last_time = time.time()
     print_on_rank0(f"Starting training from epoch {start_epoch}, step {global_step}")
 
+    stop_training = False
+    last_epoch = start_epoch
     for epoch in range(start_epoch, args.num_epochs):
+        last_epoch = epoch
         train_dataloader.sampler.set_epoch(epoch)
         draft_model.train()
 
@@ -558,11 +760,21 @@ def main():
                 input_ids, attention_mask, loss_mask
             )
             hidden_states = target_output.hidden_states.to(device, non_blocking=True)
+            teacher_last_hidden_states = None
+            if args.l1_alpha > 0:
+                if target_output.last_hidden_states is None:
+                    raise ValueError(
+                        "target backend did not return final hidden states for L1"
+                    )
+                teacher_last_hidden_states = target_output.last_hidden_states.to(
+                    device, non_blocking=True
+                )
 
-            loss, accuracy = dflash_model(
+            loss, accuracy, loss_metrics = dflash_model(
                 input_ids=input_ids,
                 hidden_states=hidden_states,
                 loss_mask=loss_mask,
+                teacher_last_hidden_states=teacher_last_hidden_states,
             )
 
             (loss / args.accumulation_steps).backward()
@@ -577,11 +789,19 @@ def main():
                 dist.all_reduce(acc_log)
                 loss_log = loss_log / dist.get_world_size()
                 acc_log = acc_log / dist.get_world_size()
+                reduced_loss_metrics = {}
+                for name, value in loss_metrics.items():
+                    reduced = value.float().clone()
+                    dist.all_reduce(reduced)
+                    reduced_loss_metrics[name] = (
+                        reduced / dist.get_world_size()
+                    ).item()
 
                 record_metrics(
                     args,
                     loss_log.item(),
                     acc_log.item(),
+                    reduced_loss_metrics,
                     global_step,
                     tracker,
                     optimizer,
@@ -595,6 +815,8 @@ def main():
                 progress_bar.set_postfix(
                     {
                         "loss": f"{loss.item():.4f}",
+                        "ce": f"{loss_metrics['ce_loss'].item():.4f}",
+                        "l1": f"{loss_metrics['l1_loss'].item():.4f}",
                         "acc": f"{accuracy.item():.4f}",
                         "iter_time": f"{elapsed:.2f}s",
                     }
@@ -605,9 +827,29 @@ def main():
                     args, epoch, global_step, dflash_model, draft_model, optimizer
                 )
 
-    save_checkpoint(
-        args, args.num_epochs, global_step, dflash_model, draft_model, optimizer
-    )
+            if (
+                args.stop_after_step is not None
+                and global_step >= args.stop_after_step
+            ):
+                print_on_rank0(
+                    f"Reached requested stop step {args.stop_after_step}"
+                )
+                stop_training = True
+                break
+
+        if stop_training:
+            break
+
+    if not stop_training or global_step % args.save_interval != 0:
+        checkpoint_epoch = last_epoch if stop_training else args.num_epochs
+        save_checkpoint(
+            args,
+            checkpoint_epoch,
+            global_step,
+            dflash_model,
+            draft_model,
+            optimizer,
+        )
 
     tracker.close()
     destroy_distributed()

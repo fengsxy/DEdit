@@ -19,7 +19,7 @@ from transformers import AutoModelForCausalLM
 
 from specforge.distributed import get_tp_group
 
-from .sglang_backend import SGLangRunner
+from .sglang_backend import SGLangRunner, wrap_eagle3_logits_processors_in_module
 
 
 @dataclass
@@ -28,6 +28,7 @@ class DFlashTargetOutput:
     input_ids: torch.Tensor  # [batch, seq_len]
     attention_mask: torch.Tensor  # [batch, seq_len]
     loss_mask: torch.Tensor  # [batch, seq_len]
+    last_hidden_states: Optional[torch.Tensor] = None
 
 
 class DFlashTargetModel(ABC):
@@ -108,6 +109,12 @@ class SGLangDFlashTargetModel(DFlashTargetModel):
             server_args=server_args,
             nccl_port=None,
         )
+        # Return normalized final-layer states without materializing the full
+        # target vocabulary logits. Distribution loss applies the frozen LM
+        # head only at sampled draft positions.
+        wrap_eagle3_logits_processors_in_module(
+            model_runner.model, return_full_logits=True
+        )
         return cls(model_runner)
 
     def set_capture_layers(self, layer_ids: List[int]) -> None:
@@ -175,10 +182,19 @@ class SGLangDFlashTargetModel(DFlashTargetModel):
         else:
             raise ValueError("SGLang output does not contain hidden states.")
 
+        if (
+            not hasattr(output, "last_hidden_states")
+            or output.last_hidden_states is None
+        ):
+            raise ValueError("SGLang output does not contain final hidden states.")
+        last_hidden_states_list = torch.split(
+            output.last_hidden_states, input_lens, dim=0
+        )
+
         self.model_runner.req_to_token_pool.clear()
         self.model_runner.token_to_kv_pool_allocator.clear()
 
-        return hidden_states_list
+        return hidden_states_list, last_hidden_states_list
 
     @torch.no_grad()
     def generate_dflash_data(
@@ -209,10 +225,13 @@ class SGLangDFlashTargetModel(DFlashTargetModel):
             data_cache.append((curr_ids, curr_attn, curr_loss))
             reqs.append(req)
 
-        hidden_states_list = self._extend(reqs)
+        hidden_states_list, last_hidden_states_list = self._extend(reqs)
 
         # Stack back to batch
         hidden_states = torch.cat([h.unsqueeze(0) for h in hidden_states_list], dim=0)
+        last_hidden_states = torch.cat(
+            [h.unsqueeze(0) for h in last_hidden_states_list], dim=0
+        )
         input_ids = torch.cat([d[0] for d in data_cache], dim=0)
         attention_mask = torch.cat([d[1] for d in data_cache], dim=0)
         loss_mask = torch.cat([d[2] for d in data_cache], dim=0)
@@ -222,6 +241,7 @@ class SGLangDFlashTargetModel(DFlashTargetModel):
             input_ids=input_ids,
             attention_mask=attention_mask,
             loss_mask=loss_mask,
+            last_hidden_states=last_hidden_states,
         )
 
 
@@ -284,6 +304,7 @@ class HFDFlashTargetModel(DFlashTargetModel):
             input_ids=input_ids,
             attention_mask=attention_mask,
             loss_mask=loss_mask,
+            last_hidden_states=outputs.hidden_states[-1],
         )
 
 

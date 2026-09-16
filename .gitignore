@@ -199,3 +199,20 @@ wandb/
 
 # macOS
 .DS_Store
+# DEdit release exclusions
+*.ckpt
+*.nsys-rep
+*.pt
+*.pth
+*.safetensors
+*.sqlite
+*.log
+.env
+credentials
+token
+wandb/
+outputs/
+checkpoints/
+!dedit/checkpoints/
+!dedit/checkpoints/README.md
+dedit/artifacts/raw/

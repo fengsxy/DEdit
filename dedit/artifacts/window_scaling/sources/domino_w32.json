@@ -1,0 +1,776 @@
+{
+  "all_pair_inputs_match": true,
+  "cells": {
+    "domino_ce_w32_curriculum": {
+      "decode_mode": "pass1",
+      "display": "Domino CE W32 curriculum",
+      "inference_only": false,
+      "model_key": "domino_ce_w32_curriculum",
+      "role": "curriculum_from_w24"
+    },
+    "domino_ce_w32_direct": {
+      "decode_mode": "pass1",
+      "display": "Domino CE W32 direct",
+      "inference_only": false,
+      "model_key": "domino_ce_w32_direct",
+      "role": "direct_from_w16"
+    }
+  },
+  "comparison_parity": {
+    "domino_w32_curriculum_vs_direct": {
+      "input_matches": 6970,
+      "output_match_rate": 1.0,
+      "output_matched_macro": {
+        "candidate_spec_tok_s": 143.22803104559162,
+        "candidate_tau": 6.937541603832255,
+        "delta_tau": 0.009045387086092482,
+        "reference_spec_tok_s": 143.55208647636152,
+        "reference_tau": 6.928496216746162,
+        "relative_spec_tok_s": -0.002257406623088487,
+        "relative_tau": 0.0013055339576040215,
+        "responses": 6970
+      },
+      "output_matches": 6970,
+      "responses": 6970,
+      "trajectory_matches": 365,
+      "wins_ties_losses": [
+        2598,
+        1839,
+        2533
+      ]
+    }
+  },
+  "evidence_boundary": "This compares direct W16-to-W32 3K against the staged W16-to-W24 3K-to-W32 3K recipe. The curriculum arm has 3,000 additional pre-W32 updates.",
+  "hard_output_gates_passed": true,
+  "macro": {
+    "cells": {
+      "domino_ce_w32_curriculum": {
+        "accepted_drafts": 5.937541603832255,
+        "baseline_tok_s": 26.725651931787848,
+        "draft_acceptance_rate": 0.18030823498925005,
+        "exact_match_rate": 0.3201196383420747,
+        "ms_per_step": 44.62888967153748,
+        "spec_tok_s": 143.22479611399962,
+        "speedup": 5.3564898217952255,
+        "tau": 6.937541603832255
+      },
+      "domino_ce_w32_direct": {
+        "accepted_drafts": 5.928496216746162,
+        "baseline_tok_s": 26.725651931787848,
+        "draft_acceptance_rate": 0.180367396354193,
+        "exact_match_rate": 0.3201196383420747,
+        "ms_per_step": 44.48221331223766,
+        "spec_tok_s": 143.5487940190133,
+        "speedup": 5.368610474466925,
+        "tau": 6.928496216746162
+      }
+    },
+    "comparisons": {
+      "domino_w32_curriculum_vs_direct": {
+        "acceptance_rate_pp": -0.0059161364942939,
+        "delta_accepted_drafts": 0.009045387086092482,
+        "delta_tau": 0.009045387086092482,
+        "relative_ms_per_step": 0.00329741594174382,
+        "relative_spec_tok_s": -0.0022570576592287894,
+        "relative_speedup": -0.0022576889735891337,
+        "relative_tau": 0.0013055339576040215
+      }
+    }
+  },
+  "macro_replicates": {
+    "domino_ce_w32_curriculum": {
+      "a": {
+        "accepted_drafts": 5.935874714766762,
+        "baseline_tok_s": 26.725651931787848,
+        "draft_acceptance_rate": 0.18028230936156245,
+        "exact_match_rate": 0.3201196383420747,
+        "ms_per_step": 44.73757515617383,
+        "spec_tok_s": 142.8274616418535,
+        "speedup": 5.34172333174422,
+        "tau": 6.935874714766762
+      },
+      "b": {
+        "accepted_drafts": 5.939208492897747,
+        "baseline_tok_s": 26.725651931787848,
+        "draft_acceptance_rate": 0.1803341726624155,
+        "exact_match_rate": 0.3201196383420747,
+        "ms_per_step": 44.52016649956343,
+        "spec_tok_s": 143.62860044932972,
+        "speedup": 5.371497546995526,
+        "tau": 6.939208492897747
+      }
+    },
+    "domino_ce_w32_direct": {
+      "a": {
+        "accepted_drafts": 5.927661145973476,
+        "baseline_tok_s": 26.725651931787848,
+        "draft_acceptance_rate": 0.18035547943545632,
+        "exact_match_rate": 0.3201196383420747,
+        "ms_per_step": 44.3722523526102,
+        "spec_tok_s": 143.8925659930732,
+        "speedup": 5.381440277050223,
+        "tau": 6.927661145973476
+      },
+      "b": {
+        "accepted_drafts": 5.929331287518848,
+        "baseline_tok_s": 26.725651931787848,
+        "draft_acceptance_rate": 0.18037934843734468,
+        "exact_match_rate": 0.3201196383420747,
+        "ms_per_step": 44.592230658226015,
+        "spec_tok_s": 143.21160695964986,
+        "speedup": 5.356026268940792,
+        "tau": 6.929331287518848
+      }
+    }
+  },
+  "models": {
+    "domino_ce_w32_curriculum": {
+      "ce_alpha": null,
+      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_ce_800k_w24_to_w32_3k_20260820_v1/epoch_0_step_3000",
+      "config_sha256": "96c5b4a08c2258d87153bdda4c71ba34f4ffeb4c2868d247b3df13c9638c07b2",
+      "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
+      "display": "Domino CE W32 curriculum",
+      "epoch": 0,
+      "family": "domino",
+      "global_step": 3000,
+      "init_checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_ce_800k_w24_step3k_20260817_v1/epoch_0_step_3000",
+      "k_draft": 32,
+      "l1_alpha": null,
+      "lambda_base_decay_ratio": 1.0,
+      "lambda_base_start": 0.0,
+      "learning_rate": 0.0001,
+      "loss_decay_gamma": 15.0,
+      "model_bytes": 1176507304,
+      "model_sha256": "8aca273530c3835991b04e7ef72d5bfcff555afeb65d22cd0a57e307d7251a72",
+      "num_anchors": 192,
+      "num_epochs": 1,
+      "objective": "native_domino_final_ce",
+      "pre_w32_updates": 3000,
+      "source_block_size": 24,
+      "state_bytes": 488614061,
+      "state_sha256": "76b555bee8d5f39b6c5af3a0b12b816142b25318917fbc34409d4425851cbb12",
+      "stop_after_step": 3000,
+      "training_job_id": "7654",
+      "window": 32
+    },
+    "domino_ce_w32_direct": {
+      "ce_alpha": null,
+      "checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_ce_800k_w16_to_w32_3k_20260819_v1/epoch_0_step_3000",
+      "config_sha256": "96c5b4a08c2258d87153bdda4c71ba34f4ffeb4c2868d247b3df13c9638c07b2",
+      "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
+      "display": "Domino CE W32 direct",
+      "epoch": 0,
+      "family": "domino",
+      "global_step": 3000,
+      "init_checkpoint": "/fsx/yuglongx/SpecForge/outputs/domino_5l_800k_a256_e6_2node_20260729/epoch_6_step_289620",
+      "k_draft": 32,
+      "l1_alpha": null,
+      "lambda_base_decay_ratio": 1.0,
+      "lambda_base_start": 0.0,
+      "learning_rate": 0.0001,
+      "loss_decay_gamma": 15.0,
+      "model_bytes": 1176507304,
+      "model_sha256": "b61ba8a16d7e9e966fda4acad1cf49610709285b25d89896f252bc9a8880b3b0",
+      "num_anchors": 192,
+      "num_epochs": 1,
+      "objective": "native_domino_final_ce",
+      "pre_w32_updates": 0,
+      "source_block_size": 16,
+      "state_bytes": 488614061,
+      "state_sha256": "f0cfbf90358d5095d799714cbfa757ca6460133e3406cd1bed642de2f1730bc2",
+      "stop_after_step": 3000,
+      "training_job_id": "7371",
+      "window": 32
+    }
+  },
+  "positive_suite_counts": {
+    "domino_w32_curriculum_vs_direct": {
+      "spec_tok_s": 3,
+      "tau": 4
+    }
+  },
+  "protocol": {
+    "arm_order": [
+      "domino_ce_w32_direct_a",
+      "domino_ce_w32_curriculum_a",
+      "domino_ce_w32_curriculum_b",
+      "domino_ce_w32_direct_b"
+    ],
+    "cross_path_output_match": "hard_gate",
+    "domino_graph": "native_complete_drafter_cuda_graph",
+    "enable_thinking": false,
+    "max_new_tokens": 2048,
+    "primary_metric": "macro_mean_total_round_advance_tau",
+    "target_revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+    "target_verification_graph": "eager",
+    "target_verifications_per_round": 1,
+    "temperature": 0.0,
+    "timing_repeats": 2
+  },
+  "repeat_output_gates_passed": true,
+  "repeat_parity": {
+    "domino_ce_w32_curriculum": {
+      "input_matches": 3485,
+      "output_match_rate": 1.0,
+      "output_matched_macro": {
+        "candidate_spec_tok_s": 143.62860044932972,
+        "candidate_tau": 6.939208492897747,
+        "delta_tau": 0.00333377813098501,
+        "reference_spec_tok_s": 142.8274616418535,
+        "reference_tau": 6.935874714766762,
+        "relative_spec_tok_s": 0.005609137054365165,
+        "relative_tau": 0.0004806572015909616,
+        "responses": 3485
+      },
+      "output_matches": 3485,
+      "responses": 3485,
+      "trajectory_matches": 3245,
+      "wins_ties_losses": [
+        92,
+        3316,
+        77
+      ]
+    },
+    "domino_ce_w32_direct": {
+      "input_matches": 3485,
+      "output_match_rate": 1.0,
+      "output_matched_macro": {
+        "candidate_spec_tok_s": 143.21160695964986,
+        "candidate_tau": 6.929331287518848,
+        "delta_tau": 0.0016701415453725943,
+        "reference_spec_tok_s": 143.8925659930732,
+        "reference_tau": 6.927661145973476,
+        "relative_spec_tok_s": -0.004732412885430914,
+        "relative_tau": 0.0002410830307921774,
+        "responses": 3485
+      },
+      "output_matches": 3485,
+      "responses": 3485,
+      "trajectory_matches": 3204,
+      "wins_ties_losses": [
+        103,
+        3283,
+        99
+      ]
+    }
+  },
+  "run_kind": "full",
+  "schema_version": 1,
+  "status": "evaluated",
+  "suite_metrics": {
+    "aime25": {
+      "domino_ce_w32_curriculum": {
+        "accepted_drafts": 7.693473439504489,
+        "baseline_tok_s": 26.910167089810553,
+        "draft_acceptance_rate": 0.22927537492269634,
+        "exact_match_rate": 0.0,
+        "ms_per_step": 46.424772864486854,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 7.688276283728078,
+            "baseline_tok_s": 26.910167089810553,
+            "draft_acceptance_rate": 0.22923751739063225,
+            "exact_match_rate": 0.0,
+            "ms_per_step": 46.792139879418926,
+            "responses": 30,
+            "spec_tok_s": 175.17753199728605,
+            "speedup": 6.509715506880537,
+            "tau": 8.688276283728078
+          },
+          "b": {
+            "accepted_drafts": 7.698670595280898,
+            "baseline_tok_s": 26.910167089810553,
+            "draft_acceptance_rate": 0.22931324416267201,
+            "exact_match_rate": 0.0,
+            "ms_per_step": 46.057292236746704,
+            "responses": 30,
+            "spec_tok_s": 178.14071452072122,
+            "speedup": 6.619829372526402,
+            "tau": 8.698670595280898
+          }
+        },
+        "responses": 60,
+        "spec_tok_s": 176.64669756240613,
+        "speedup": 6.564310692418287,
+        "tau": 8.693473439504489
+      },
+      "domino_ce_w32_direct": {
+        "accepted_drafts": 7.665436232402314,
+        "baseline_tok_s": 26.910167089810553,
+        "draft_acceptance_rate": 0.22861854776579352,
+        "exact_match_rate": 0.0,
+        "ms_per_step": 46.37695774797889,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 7.660248357910888,
+            "baseline_tok_s": 26.910167089810553,
+            "draft_acceptance_rate": 0.22853306898675702,
+            "exact_match_rate": 0.0,
+            "ms_per_step": 45.935831590210555,
+            "responses": 30,
+            "spec_tok_s": 177.81366464114376,
+            "speedup": 6.607675977919599,
+            "tau": 8.660248357910888
+          },
+          "b": {
+            "accepted_drafts": 7.670624106893742,
+            "baseline_tok_s": 26.910167089810553,
+            "draft_acceptance_rate": 0.22870413197656492,
+            "exact_match_rate": 0.0,
+            "ms_per_step": 46.81862800214903,
+            "responses": 30,
+            "spec_tok_s": 174.5353685350372,
+            "speedup": 6.4858522785287525,
+            "tau": 8.670624106893742
+          }
+        },
+        "responses": 60,
+        "spec_tok_s": 176.15926576525945,
+        "speedup": 6.546197397338404,
+        "tau": 8.665436232402314
+      }
+    },
+    "gsm8k": {
+      "domino_ce_w32_curriculum": {
+        "accepted_drafts": 5.961470582835356,
+        "baseline_tok_s": 26.809870432524715,
+        "draft_acceptance_rate": 0.1792382638198993,
+        "exact_match_rate": 0.4564063684609553,
+        "ms_per_step": 44.660955053096124,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 5.961159210627551,
+            "baseline_tok_s": 26.809870432524715,
+            "draft_acceptance_rate": 0.1792347196497727,
+            "exact_match_rate": 0.4564063684609553,
+            "ms_per_step": 44.88384261780885,
+            "responses": 1319,
+            "spec_tok_s": 149.25380488030484,
+            "speedup": 5.5671214546130665,
+            "tau": 6.961159210627551
+          },
+          "b": {
+            "accepted_drafts": 5.961781955043162,
+            "baseline_tok_s": 26.809870432524715,
+            "draft_acceptance_rate": 0.17924180810938237,
+            "exact_match_rate": 0.4564063684609553,
+            "ms_per_step": 44.43805998223519,
+            "responses": 1319,
+            "spec_tok_s": 150.72396815423508,
+            "speedup": 5.621958096872504,
+            "tau": 6.961781955043162
+          }
+        },
+        "responses": 2638,
+        "spec_tok_s": 149.9852839502695,
+        "speedup": 5.594405401091123,
+        "tau": 6.961470582835356
+      },
+      "domino_ce_w32_direct": {
+        "accepted_drafts": 5.962632297192228,
+        "baseline_tok_s": 26.809870432524715,
+        "draft_acceptance_rate": 0.1793128442569104,
+        "exact_match_rate": 0.4564063684609553,
+        "ms_per_step": 44.06259515565816,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 5.961663196638543,
+            "baseline_tok_s": 26.809870432524715,
+            "draft_acceptance_rate": 0.17929839483923127,
+            "exact_match_rate": 0.4564063684609553,
+            "ms_per_step": 44.02393606057679,
+            "responses": 1319,
+            "spec_tok_s": 152.21103912575387,
+            "speedup": 5.6774253911013774,
+            "tau": 6.961663196638543
+          },
+          "b": {
+            "accepted_drafts": 5.963601397745914,
+            "baseline_tok_s": 26.809870432524715,
+            "draft_acceptance_rate": 0.17932729562185198,
+            "exact_match_rate": 0.4564063684609553,
+            "ms_per_step": 44.10125946059685,
+            "responses": 1319,
+            "spec_tok_s": 151.85636208623217,
+            "speedup": 5.6641960455730445,
+            "tau": 6.963601397745914
+          }
+        },
+        "responses": 2638,
+        "spec_tok_s": 152.0334937508651,
+        "speedup": 5.670803002703953,
+        "tau": 6.962632297192228
+      }
+    },
+    "humaneval": {
+      "domino_ce_w32_curriculum": {
+        "accepted_drafts": 4.984996387824988,
+        "baseline_tok_s": 26.960994292418572,
+        "draft_acceptance_rate": 0.15536193517516853,
+        "exact_match_rate": 0.27439024390243905,
+        "ms_per_step": 44.98523555667258,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 4.982551876272931,
+            "baseline_tok_s": 26.960994292418572,
+            "draft_acceptance_rate": 0.15528302279154882,
+            "exact_match_rate": 0.27439024390243905,
+            "ms_per_step": 45.04296273910156,
+            "responses": 164,
+            "spec_tok_s": 125.78912076331825,
+            "speedup": 4.665596505789482,
+            "tau": 5.982551876272931
+          },
+          "b": {
+            "accepted_drafts": 4.987440899377044,
+            "baseline_tok_s": 26.960994292418572,
+            "draft_acceptance_rate": 0.15544091325341325,
+            "exact_match_rate": 0.27439024390243905,
+            "ms_per_step": 44.927460316316164,
+            "responses": 164,
+            "spec_tok_s": 126.27195364618005,
+            "speedup": 4.683505076876475,
+            "tau": 5.987440899377044
+          }
+        },
+        "responses": 328,
+        "spec_tok_s": 126.03007476207863,
+        "speedup": 4.674533639047514,
+        "tau": 5.984996387824988
+      },
+      "domino_ce_w32_direct": {
+        "accepted_drafts": 4.997224225324993,
+        "baseline_tok_s": 26.960994292418572,
+        "draft_acceptance_rate": 0.15578996205012718,
+        "exact_match_rate": 0.27439024390243905,
+        "ms_per_step": 44.78645205696287,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 5.000261008844208,
+            "baseline_tok_s": 26.960994292418572,
+            "draft_acceptance_rate": 0.15586149353358364,
+            "exact_match_rate": 0.27439024390243905,
+            "ms_per_step": 44.78009578616086,
+            "responses": 164,
+            "spec_tok_s": 126.75758942238306,
+            "speedup": 4.701517609015899,
+            "tau": 6.000261008844208
+          },
+          "b": {
+            "accepted_drafts": 4.994187441805779,
+            "baseline_tok_s": 26.960994292418572,
+            "draft_acceptance_rate": 0.15571848424212106,
+            "exact_match_rate": 0.27439024390243905,
+            "ms_per_step": 44.792803558176985,
+            "responses": 164,
+            "spec_tok_s": 126.65586919574142,
+            "speedup": 4.697744742721044,
+            "tau": 5.994187441805779
+          }
+        },
+        "responses": 328,
+        "spec_tok_s": 126.70670889379983,
+        "speedup": 4.699630418653727,
+        "tau": 5.997224225324993
+      }
+    },
+    "livecodebench": {
+      "domino_ce_w32_curriculum": {
+        "accepted_drafts": 5.748135352754666,
+        "baseline_tok_s": 26.625803603661804,
+        "draft_acceptance_rate": 0.20188656903172206,
+        "exact_match_rate": 0.6,
+        "ms_per_step": 43.51152905452364,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 5.748641253085215,
+            "baseline_tok_s": 26.625803603661804,
+            "draft_acceptance_rate": 0.20189740511074636,
+            "exact_match_rate": 0.6,
+            "ms_per_step": 43.41228469591296,
+            "responses": 1055,
+            "spec_tok_s": 140.1031191483623,
+            "speedup": 5.261930164958257,
+            "tau": 6.748641253085215
+          },
+          "b": {
+            "accepted_drafts": 5.747629452424117,
+            "baseline_tok_s": 26.625803603661804,
+            "draft_acceptance_rate": 0.20187573448960572,
+            "exact_match_rate": 0.6,
+            "ms_per_step": 43.61075933706126,
+            "responses": 1055,
+            "spec_tok_s": 139.41030181319653,
+            "speedup": 5.235909641954381,
+            "tau": 6.747629452424117
+          }
+        },
+        "responses": 2110,
+        "spec_tok_s": 139.75585185320753,
+        "speedup": 5.248887655506748,
+        "tau": 6.748135352754666
+      },
+      "domino_ce_w32_direct": {
+        "accepted_drafts": 5.727784294692984,
+        "baseline_tok_s": 26.625803603661804,
+        "draft_acceptance_rate": 0.20217718498305978,
+        "exact_match_rate": 0.6,
+        "ms_per_step": 43.34485426836732,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 5.727884709271,
+            "baseline_tok_s": 26.625803603661804,
+            "draft_acceptance_rate": 0.20219361203538386,
+            "exact_match_rate": 0.6,
+            "ms_per_step": 43.077972237510515,
+            "responses": 1055,
+            "spec_tok_s": 141.0713575257795,
+            "speedup": 5.298294828043356,
+            "tau": 6.727884709271
+          },
+          "b": {
+            "accepted_drafts": 5.727683880114967,
+            "baseline_tok_s": 26.625803603661804,
+            "draft_acceptance_rate": 0.20216075993021462,
+            "exact_match_rate": 0.6,
+            "ms_per_step": 43.61170381469895,
+            "responses": 1055,
+            "spec_tok_s": 139.3743143881932,
+            "speedup": 5.234558042373049,
+            "tau": 6.727683880114967
+          }
+        },
+        "responses": 2110,
+        "spec_tok_s": 140.2177013521426,
+        "speedup": 5.266233592020437,
+        "tau": 6.727784294692984
+      }
+    },
+    "math500": {
+      "domino_ce_w32_curriculum": {
+        "accepted_drafts": 8.741348182842687,
+        "baseline_tok_s": 26.70534668968316,
+        "draft_acceptance_rate": 0.267603471132679,
+        "exact_match_rate": 0.274,
+        "ms_per_step": 43.52214339195484,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 8.738869055834678,
+            "baseline_tok_s": 26.70534668968316,
+            "draft_acceptance_rate": 0.2675784100306465,
+            "exact_match_rate": 0.274,
+            "ms_per_step": 43.72597398055539,
+            "responses": 500,
+            "spec_tok_s": 207.17092365784526,
+            "speedup": 7.757657148779115,
+            "tau": 9.738869055834678
+          },
+          "b": {
+            "accepted_drafts": 8.743827309850696,
+            "baseline_tok_s": 26.70534668968316,
+            "draft_acceptance_rate": 0.2676285365022989,
+            "exact_match_rate": 0.274,
+            "ms_per_step": 43.318278093593904,
+            "responses": 500,
+            "spec_tok_s": 208.90478715043358,
+            "speedup": 7.822582854958325,
+            "tau": 9.743827309850696
+          }
+        },
+        "responses": 1000,
+        "spec_tok_s": 208.03424274118788,
+        "speedup": 7.7899847232298205,
+        "tau": 9.741348182842687
+      },
+      "domino_ce_w32_direct": {
+        "accepted_drafts": 8.716901432016176,
+        "baseline_tok_s": 26.70534668968316,
+        "draft_acceptance_rate": 0.2671122458892964,
+        "exact_match_rate": 0.274,
+        "ms_per_step": 43.56399716589551,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 8.715581549173024,
+            "baseline_tok_s": 26.70534668968316,
+            "draft_acceptance_rate": 0.26709775349119613,
+            "exact_match_rate": 0.274,
+            "ms_per_step": 43.60006358785499,
+            "responses": 500,
+            "spec_tok_s": 206.79467553903214,
+            "speedup": 7.743568280239599,
+            "tau": 9.715581549173024
+          },
+          "b": {
+            "accepted_drafts": 8.718221314859326,
+            "baseline_tok_s": 26.70534668968316,
+            "draft_acceptance_rate": 0.26712673969541667,
+            "exact_match_rate": 0.274,
+            "ms_per_step": 43.527927239875204,
+            "responses": 500,
+            "spec_tok_s": 207.82591154391503,
+            "speedup": 7.782183618840738,
+            "tau": 9.718221314859326
+          }
+        },
+        "responses": 1000,
+        "spec_tok_s": 207.30901110672374,
+        "speedup": 7.762827927892491,
+        "tau": 9.716901432016176
+      }
+    },
+    "mbpp": {
+      "domino_ce_w32_curriculum": {
+        "accepted_drafts": 4.779159308415273,
+        "baseline_tok_s": 26.423018988057457,
+        "draft_acceptance_rate": 0.14575927548692172,
+        "exact_match_rate": 0.3735408560311284,
+        "ms_per_step": 45.814088827529325,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 4.777497549365358,
+            "baseline_tok_s": 26.423018988057457,
+            "draft_acceptance_rate": 0.14572585978835978,
+            "exact_match_rate": 0.3735408560311284,
+            "ms_per_step": 45.66914430464046,
+            "responses": 257,
+            "spec_tok_s": 119.36225988938068,
+            "speedup": 4.517358896170397,
+            "tau": 5.777497549365358
+          },
+          "b": {
+            "accepted_drafts": 4.780821067465187,
+            "baseline_tok_s": 26.423018988057457,
+            "draft_acceptance_rate": 0.14579268897559686,
+            "exact_match_rate": 0.3735408560311284,
+            "ms_per_step": 45.95902376477419,
+            "responses": 257,
+            "spec_tok_s": 118.60908133450707,
+            "speedup": 4.488854259542235,
+            "tau": 5.780821067465187
+          }
+        },
+        "responses": 514,
+        "spec_tok_s": 118.984478708052,
+        "speedup": 4.503061469313177,
+        "tau": 5.779159308415273
+      },
+      "domino_ce_w32_direct": {
+        "accepted_drafts": 4.809666574259065,
+        "baseline_tok_s": 26.423018988057457,
+        "draft_acceptance_rate": 0.14642682340058402,
+        "exact_match_rate": 0.3735408560311284,
+        "ms_per_step": 45.748451418158176,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 4.807718655030142,
+            "baseline_tok_s": 26.423018988057457,
+            "draft_acceptance_rate": 0.146437578814628,
+            "exact_match_rate": 0.3735408560311284,
+            "ms_per_step": 45.61462359114237,
+            "responses": 257,
+            "spec_tok_s": 120.08239998519001,
+            "speedup": 4.544613166249634,
+            "tau": 5.807718655030142
+          },
+          "b": {
+            "accepted_drafts": 4.811614493487989,
+            "baseline_tok_s": 26.423018988057457,
+            "draft_acceptance_rate": 0.1464160694140288,
+            "exact_match_rate": 0.3735408560311284,
+            "ms_per_step": 45.88226148316894,
+            "responses": 257,
+            "spec_tok_s": 119.42646207230422,
+            "speedup": 4.519788678435344,
+            "tau": 5.811614493487989
+          }
+        },
+        "responses": 514,
+        "spec_tok_s": 119.75353282702325,
+        "speedup": 4.532166929189614,
+        "tau": 5.809666574259065
+      }
+    },
+    "mt-bench": {
+      "domino_ce_w32_curriculum": {
+        "accepted_drafts": 3.6542079726483276,
+        "baseline_tok_s": 26.644362426358683,
+        "draft_acceptance_rate": 0.08303275535566339,
+        "exact_match_rate": 0.2625,
+        "ms_per_step": 43.483502952498974,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 3.654127774453528,
+            "baseline_tok_s": 26.644362426358683,
+            "draft_acceptance_rate": 0.08301923076923078,
+            "exact_match_rate": 0.2625,
+            "ms_per_step": 43.63667787577869,
+            "responses": 160,
+            "spec_tok_s": 82.935471156477,
+            "speedup": 3.1126836450186843,
+            "tau": 4.654127774453528
+          },
+          "b": {
+            "accepted_drafts": 3.6542881708431283,
+            "baseline_tok_s": 26.644362426358683,
+            "draft_acceptance_rate": 0.0830462831439394,
+            "exact_match_rate": 0.2625,
+            "ms_per_step": 43.3302917662166,
+            "responses": 160,
+            "spec_tok_s": 83.33939652603459,
+            "speedup": 3.1278435262383595,
+            "tau": 4.654288170843128
+          }
+        },
+        "responses": 320,
+        "spec_tok_s": 83.13694322079569,
+        "speedup": 3.120245171959909,
+        "tau": 4.654207972648328
+      },
+      "domino_ce_w32_direct": {
+        "accepted_drafts": 3.6198284613353735,
+        "baseline_tok_s": 26.644362426358683,
+        "draft_acceptance_rate": 0.08313416613357974,
+        "exact_match_rate": 0.2625,
+        "ms_per_step": 43.49218537264269,
+        "replicates": {
+          "a": {
+            "accepted_drafts": 3.620270544946526,
+            "baseline_tok_s": 26.644362426358683,
+            "draft_acceptance_rate": 0.08306645434741429,
+            "exact_match_rate": 0.2625,
+            "ms_per_step": 43.57324361481529,
+            "responses": 160,
+            "spec_tok_s": 82.51723571222995,
+            "speedup": 3.0969866867820963,
+            "tau": 4.620270544946526
+          },
+          "b": {
+            "accepted_drafts": 3.6193863777242212,
+            "baseline_tok_s": 26.644362426358683,
+            "draft_acceptance_rate": 0.08320195818121473,
+            "exact_match_rate": 0.2625,
+            "ms_per_step": 43.411031048916136,
+            "responses": 160,
+            "spec_tok_s": 82.80696089612579,
+            "speedup": 3.107860476113577,
+            "tau": 4.619386377724221
+          }
+        },
+        "responses": 320,
+        "spec_tok_s": 82.66184443727906,
+        "speedup": 3.1024140534698446,
+        "tau": 4.6198284613353735
+      }
+    }
+  },
+  "timing_drift": {
+    "domino_ce_w32_curriculum": {
+      "relative_spec_tok_s_b_vs_a": 0.005609137054365165,
+      "relative_speedup_b_vs_a": 0.005573896924681021
+    },
+    "domino_ce_w32_direct": {
+      "relative_spec_tok_s_b_vs_a": -0.004732412885430914,
+      "relative_speedup_b_vs_a": -0.004722529063048819
+    }
+  }
+}

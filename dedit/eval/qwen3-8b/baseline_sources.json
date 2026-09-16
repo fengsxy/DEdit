@@ -1,0 +1,43 @@
+{
+  "target_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "temperature": 0,
+  "enable_thinking": false,
+  "max_new_tokens": 2048,
+  "suites": {
+    "gsm8k": {
+      "path": "/fsx/yuglongx/SpecForge/outputs/qwen3_8b_800k_eager_eval_20260808_v1/full/baseline/gsm8k.jsonl",
+      "responses": 1319,
+      "sha256": "1e26e97b20556efaa5d583fb08f98e7a0d55539740bdc45e97ac4d0b256ceabd"
+    },
+    "math500": {
+      "path": "/fsx/yuglongx/SpecForge/outputs/qwen3_8b_800k_eager_eval_20260808_v1/full/baseline/math500.jsonl",
+      "responses": 500,
+      "sha256": "8bb0d2b5f0dcde258af83befc7b238d71cf0dbb278c0c6a9b1a7b5fe1915fbd4"
+    },
+    "aime25": {
+      "path": "/fsx/yuglongx/SpecForge/outputs/qwen3_8b_800k_eager_eval_20260808_v1/full/baseline/aime25.jsonl",
+      "responses": 30,
+      "sha256": "3e98b9862c8bd7727e738cf7d124378ad6b9e42e6860d24d9e48ee9610f34727"
+    },
+    "humaneval": {
+      "path": "/fsx/yuglongx/SpecForge/outputs/qwen3_8b_800k_eager_eval_20260808_v1/full/baseline/humaneval.jsonl",
+      "responses": 164,
+      "sha256": "489c286cc17f8670f78dbea88f32b1f9b2e98f632e43edb6a5885da0d86afc9e"
+    },
+    "mbpp": {
+      "path": "/fsx/yuglongx/SpecForge/outputs/qwen3_8b_800k_eager_eval_20260808_v1/full/baseline/mbpp.jsonl",
+      "responses": 257,
+      "sha256": "c459b4ea286748ee05dc4d14f27bdb85918d3c9d48895478f2e765c812788629"
+    },
+    "livecodebench": {
+      "path": "/fsx/yuglongx/SpecForge/outputs/week8_lcb1055_refresh_20260810_v1/full/baselines/q8_temp0.jsonl",
+      "responses": 1055,
+      "sha256": "560efddc673ea124d5b1bffc3e4a4124b522f05b73fecddd2237914a34f5bc33"
+    },
+    "mt-bench": {
+      "path": "/fsx/yuglongx/SpecForge/outputs/qwen3_8b_800k_eager_eval_20260808_v1/full/baseline/mt-bench.jsonl",
+      "responses": 160,
+      "sha256": "3fc782859b7c0b2dc95a2c04a766df0cef806b61748c6def4f5160d7d136147b"
+    }
+  }
+}

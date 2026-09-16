@@ -1,90 +1,114 @@
-<div align="center" id="sglangtop">
-<img src="./assets/logo.png" alt="logo" width="400" margin="10px"></img>
+# DEdit
 
-[![documentation](https://img.shields.io/badge/📖-Documentation-red.svg?style=flat)](https://docs.sglang.ai/SpecForge/)
-[![SpecBundle](https://img.shields.io/badge/🤗%20SpecBundle-yellow.svg?style=flat)](https://huggingface.co/collections/lmsys/specbundle)
-[![DeepWiki](https://img.shields.io/badge/DeepWiki-SpecForge-blue.svg?logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAAAyCAYAAAAnWDnqAAAAAXNSR0IArs4c6QAAA05JREFUaEPtmUtyEzEQhtWTQyQLHNak2AB7ZnyXZMEjXMGeK/AIi+QuHrMnbChYY7MIh8g01fJoopFb0uhhEqqcbWTp06/uv1saEDv4O3n3dV60RfP947Mm9/SQc0ICFQgzfc4CYZoTPAswgSJCCUJUnAAoRHOAUOcATwbmVLWdGoH//PB8mnKqScAhsD0kYP3j/Yt5LPQe2KvcXmGvRHcDnpxfL2zOYJ1mFwrryWTz0advv1Ut4CJgf5uhDuDj5eUcAUoahrdY/56ebRWeraTjMt/00Sh3UDtjgHtQNHwcRGOC98BJEAEymycmYcWwOprTgcB6VZ5JK5TAJ+fXGLBm3FDAmn6oPPjR4rKCAoJCal2eAiQp2x0vxTPB3ALO2CRkwmDy5WohzBDwSEFKRwPbknEggCPB/imwrycgxX2NzoMCHhPkDwqYMr9tRcP5qNrMZHkVnOjRMWwLCcr8ohBVb1OMjxLwGCvjTikrsBOiA6fNyCrm8V1rP93iVPpwaE+gO0SsWmPiXB+jikdf6SizrT5qKasx5j8ABbHpFTx+vFXp9EnYQmLx02h1QTTrl6eDqxLnGjporxl3NL3agEvXdT0WmEost648sQOYAeJS9Q7bfUVoMGnjo4AZdUMQku50McDcMWcBPvr0SzbTAFDfvJqwLzgxwATnCgnp4wDl6Aa+Ax283gghmj+vj7feE2KBBRMW3FzOpLOADl0Isb5587h/U4gGvkt5v60Z1VLG8BhYjbzRwyQZemwAd6cCR5/XFWLYZRIMpX39AR0tjaGGiGzLVyhse5C9RKC6ai42ppWPKiBagOvaYk8lO7DajerabOZP46Lby5wKjw1HCRx7p9sVMOWGzb/vA1hwiWc6jm3MvQDTogQkiqIhJV0nBQBTU+3okKCFDy9WwferkHjtxib7t3xIUQtHxnIwtx4mpg26/HfwVNVDb4oI9RHmx5WGelRVlrtiw43zboCLaxv46AZeB3IlTkwouebTr1y2NjSpHz68WNFjHvupy3q8TFn3Hos2IAk4Ju5dCo8B3wP7VPr/FGaKiG+T+v+TQqIrOqMTL1VdWV1DdmcbO8KXBz6esmYWYKPwDL5b5FA1a0hwapHiom0r/cKaoqr+27/XcrS5UwSMbQAAAABJRU5ErkJggg==)](https://deepwiki.com/sgl-project/SpecForge)
+DEdit is a parallel speculative drafter that generates a complete proposal and
+then edits that proposal with the same bidirectional model before target
+verification. Later proposal tokens can therefore help repair earlier
+predictions.
 
-[![github badge](https://img.shields.io/badge/📃%20LMSYS-Blog-black.svg?style=flat)](https://lmsys.org/blog/2025-07-25-spec-forge/)
-[![slack badge](https://img.shields.io/badge/Slack-join-blueviolet?logo=slack&amp)](https://sgl-fru7574.slack.com/archives/C09784E3EN6)
-[![license](https://img.shields.io/badge/License-MIT%202.0-blue)](./LICENSE)
+This repository is the open-source release candidate for the Qwen3-4B and
+Qwen3-8B experiments. It is based on SpecForge commit
+`0d4f87a29ff335979be017075ce635019bf9abde` and contains the frozen DEdit
+training implementation used by the selected paper checkpoints.
 
-</div>
+## What is included
 
-## 📍 Overview
+- DEdit/ProposalMix training in `specforge/core/dflash.py`.
+- The matching trainer in `scripts/train_dflash.py`.
+- W16 and W32 Qwen3-4B/8B drafter configs.
+- Portable launchers for W16 training and weights-only W16-to-W32 continuation.
+- Fixed-depth P1-P4 evaluation code with CUDA-Graph drafter paths.
+- Small paper-result summaries, source hashes, and experiment lineage records.
+- Release checks that reject model weights, credentials, oversized files, and
+  generated logs from the Git repository.
 
-SpecForge is an ecosystem project developed by the SGLang team. It is a framework for training speculative decoding models so that you can smoothly port them over to the SGLang serving framework to speed up your inference.
+The full private research archive, paper drafts, Week reports, raw traces,
+training corpora, and model weights are intentionally not stored in Git.
+The separate 27B/agentic project is released in `fengsxy/AgenticSepc`.
 
-We have seen many open-source projects for speculative decoding, but most of them are not well-maintained or not directly compatible with SGLang. We prepared this project because we wish that the open-source community can enjoy a speculative decoding framework that is
-- regularly maintained by the SpecForge team: the code is runnable out-of-the-box
-- directly compatible with SGLang: there is no additional efforts for porting to SGLang
-- provide performant training capabilities: we provided online/offline/tensor-parallel/FSDP to suit your needs
+## Installation
 
+Create an environment suitable for the upstream SpecForge checkout, then:
 
-Check out [**our documentation**](https://docs.sglang.ai/SpecForge/) to get started.
-
-
-## 🔧 Supported Methods
-
-| Method | Description | Training | Example | Optimization |
-| --- | --- | --- | --- | --- |
-| **[EAGLE3](https://arxiv.org/abs/2503.01840)** | Feature-based autoregressive drafting | [`scripts/train_eagle3.py`](./scripts/train_eagle3.py) | [`examples/run_qwen3_8b_eagle3_online.sh`](./examples/run_qwen3_8b_eagle3_online.sh) | [LK loss](https://arxiv.org/pdf/2602.23881)
-| **[DFlash](https://arxiv.org/abs/2602.06036)** | Block-parallel drafting | [`scripts/train_dflash.py`](./scripts/train_dflash.py) | [`examples/run_qwen3_8b_dflash_online.sh`](./examples/run_qwen3_8b_dflash_online.sh) | [D-PACE](https://arxiv.org/abs/2605.18810)
-| **[Domino](https://arxiv.org/html/2605.29707v1)** | DFlash with GRU logit correction | [`scripts/train_domino.py`](./scripts/train_domino.py) | [`examples/run_qwen3_8b_domino_online.sh`](./examples/run_qwen3_8b_domino_online.sh) |
-
-
-## 🚀 Accelerate with SpecBundle
-
-SpecBundle is a collection of production-grade speculative decoding models that are released by the SpecForge team and our industry partners. They provide higher acceptance rate compared to the existing open-source checkpoints over a wide range of domains. Together with SGLang, you can experience up to 4x speedup for inference. Check out our resources below:
-
-
-| Item | Link |
-| --- | --- |
-| 📝 Documentation | [Link](https://docs.sglang.io/SpecForge/community_resources/specbundle.html) |
-| 📊 Performance Dashboard | [Link](https://docs.sglang.io/SpecForge/SpecBundle/index.html) |
-| 🤗 Hugging Face Collection | [Link](https://huggingface.co/collections/lmsys/specbundle) |
-
-
-## 🎉 News
-
-- [2026-06] 🔥 Added D-PACE as an optional loss for DFlash training.
-- [2026-06] 🔥 Added Domino online training for DFlash draft models.
-- [2026-01] 🔥 Added DFlash block-parallel online training with SGLang serving support.
-- [2025-12] 🎉 Released SpecBundle (phase 1) and SpecForge v0.2. Check out our blog at [LMSYS.org](https://lmsys.org/blog/2025-12-23-spec-bundle-phase-1/)
-- [2025-12] 🔔 Released the roadmap for 2026 Q1.
-- [2025-08] 🔔 SpecForge is listed as a [flagship project](https://lmsys.org/about/) in LMSYS. Congratulations to the SpecForge team!
-- [2025-08] 🔥 SpecForge powered the Eagle3 draft model for GPT-OSS. Check out the blog at [LMSYS.org](https://lmsys.org/blog/2025-08-27-gpt-oss/)
-- [2025-07] 🔥 SpecForge is released together with Llama4-Eagle3 checkpoints. Check out our blog at [LMSYS.org](https://lmsys.org/blog/2025-07-25-spec-forge/)
-
-## ✨ Acknowledgements
-
-<img src="./assets/acknowledgements.png" alt="acknowledgements"></img>
-
-We would like to express our sincere gratitude to the official EAGLE team, especially Hongyang Zhang and Yuhui Li, for their invaluable contributions and support. Our thanks also go to the NVIDIA team—particularly Avery H and Izzy Putterman—and to the Google team, especially Ying Wang, for their insightful discussions and generous assistance throughout the project.
-
-We are especially grateful to Meituan for their strong backing and meaningful contributions, which played a vital role in driving this project forward.
-
-This project has also been inspired by many outstanding open-source projects from the LLM community, including [EAGLE](https://github.com/SafeAILab/EAGLE), [BaldEagle](https://github.com/NickL77/BaldEagle), and [TensorRT-Model-Optimizer](https://github.com/NVIDIA/TensorRT-Model-Optimizer) and others. Their contributions and shared knowledge have greatly benefited our work.
-
-## 💡 Special Thanks to Voltage Park
-
-We would like to extend our sincere thanks to [Voltage Park](https://www.voltagepark.com/), our official infrastructure partner. As part of a formal collaboration with the SGLang team, Voltage Park provided critical GPU resources that empowered us to train and evaluate large-scale speculative decoding models efficiently and reliably. This partnership was instrumental in making SpecForge possible. We deeply appreciate Voltage Park’s mission to make cutting-edge AI infrastructure more accessible, and we look forward to continued collaboration as we push the boundaries of open-source LLM serving and optimization.
-
-## 📃 Citation
-
-```bibtex
-@article{li2026specforge,
-  title={{SpecForge}: A flexible and efficient open-source training framework for speculative decoding},
-  author={Li, Shenggui and Wang, Chao and Zhu, Yikai and Wang, Yubo and Yin, Fan and Shi, Shuai and Chen, Yefei and Dong, Xiaomin and Chen, Qiaoling and Pan, Jin and others},
-  journal={arXiv preprint arXiv:2603.18567},
-  year={2026}
-}
-
-@misc{specforge2025,
-  title={SpecForge: Train speculative decoding models effortlessly},
-  author={Shenggui Li, Yikai Zhu, Chao Wang, Fan Yin, Shuai Shi, Yubo Wang, Yi Zhang, Yingyi Huang, Haoshuai Zheng, Yineng Zhang},
-  year={2025},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/sgl-project/specforge}},
-}
+```bash
+pip install -e .
 ```
+
+The paper runs used Python 3.11, PyTorch 2.9, Transformers 4.57, BF16, and
+SDPA. Exact package snapshots and hardware-specific SGLang setup are described
+in `docs/REPRODUCIBILITY.md`.
+
+## Train DEdit at W16
+
+```bash
+export TARGET_MODEL=Qwen/Qwen3-4B
+export DRAFT_CONFIG=dedit/configs/qwen3-4b-dedit-w16.json
+export TRAIN_DATA=/path/to/target-aligned.jsonl
+export OUTPUT_DIR=/path/to/output
+
+bash dedit/scripts/train_dedit.sh
+```
+
+The default launcher uses all-token CE on both trained passes and ProposalMix
+input construction. The historical implementation flags are retained for
+checkpoint compatibility:
+
+```text
+--oput --oput-mode gt_guided
+--oput-pass1-loss all
+--oput-pass2-fill token
+--oput-pass2-loss all
+```
+
+## Continue W16 to W32
+
+```bash
+export TARGET_MODEL=Qwen/Qwen3-4B
+export DRAFT_CONFIG=dedit/configs/qwen3-4b-dedit-w32.json
+export TRAIN_DATA=/path/to/fixed-200k-sample.jsonl
+export INIT_CHECKPOINT=/path/to/dedit-w16
+export OUTPUT_DIR=/path/to/dedit-w32
+export BLOCK_SIZE=32
+export NUM_ANCHORS=192
+export LOSS_DECAY_GAMMA=15
+export LEARNING_RATE=1e-4
+export NUM_EPOCHS=1
+export STOP_AFTER_STEP=3000
+
+bash dedit/scripts/train_dedit.sh
+```
+
+This is a weights-only continuation: optimizer, scheduler, epoch, and global
+step start fresh.
+
+## Evaluate
+
+The exact per-target evaluation implementations are under
+`dedit/eval/qwen3-4b/` and `dedit/eval/qwen3-8b/`. Start with the corresponding
+small screen manifest:
+
+```bash
+python dedit/eval/qwen3-4b/unified_eval.py make-manifest \
+  --max-samples 20 \
+  --out /tmp/dedit-screen.json
+```
+
+See `docs/REPRODUCIBILITY.md` for checkpoint registration, P1-P4 execution,
+output-parity gates, and full seven-suite aggregation.
+
+## Checkpoints
+
+The selected W32 checkpoints are kept outside Git and will be linked from
+`dedit/checkpoints/README.md` after Hugging Face publication. Their expected
+model hashes are pinned there so an uploaded or downloaded payload can be
+verified independently.
+
+## Terminology
+
+The paper-facing name for the training canvas is **ProposalMix**. Historical
+artifacts and CLI flags use `GT-Preserve`, `gt_guided`, or `oput`; these names
+are preserved only where changing them would break exact lineage.
+
+## License
+
+This release preserves SpecForge's MIT license. See `LICENSE` and
+`docs/upstream/SPECFORGE_README.md`.

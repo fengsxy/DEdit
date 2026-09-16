@@ -1,0 +1,18 @@
+{
+  "ce_w32": {
+    "checkpoint": "/fsx/yuglongx/SpecForge/outputs/gt5_ce_w16_to_w32_3k_20260818_v1/epoch_0_step_3000",
+    "display": "DEdit CE W16 to W32 step 3000",
+    "role": "direct_from_w16_ce",
+    "window": 32,
+    "k_draft": 31,
+    "global_step": 3000,
+    "epoch": 0,
+    "model_sha256": "de2f65a1a0f8547bc2426a9127bb01ff929f0d60d4594c690c1b9af169c21320",
+    "config_sha256": "1eb977cd9e17e7b98e801a7dfbc2ed47db15de7405c79bbc2b0826780b238c58",
+    "dflash_sha256": "0647322347399f302e2a8236cccfb6e837762915c1571a1f944d67bc8a4e7f2d",
+    "model_bytes": 1074860568,
+    "training_state_min_bytes": 400000000,
+    "num_anchors": 192,
+    "loss_decay_gamma": 15.0
+  }
+}
