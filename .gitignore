@@ -51,6 +51,9 @@ coverage.xml
 .pytest_cache/
 cover/
 
+# Reproducibility data generated from pinned public datasets
+/prepared-data/
+
 # Translations
 *.mo
 *.pot

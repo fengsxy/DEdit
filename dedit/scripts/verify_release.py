@@ -71,6 +71,48 @@ EXPECTED_MODELS = {
         "model_sha256": "607707c756a27ff31e30b98cde1530019f92071295df07ead556107cc71f9eac",
     },
 }
+EXPECTED_DATASETS = {
+    "qwen3-4b": {
+        "hf_repo_id": "memset0/nemotron-mixed-800k-qwen3-4b-nothink",
+        "hf_revision": "df5f236bf69ce3c5bcd7eef54f246e403a49800d",
+        "expected_rows": 799864,
+        "target_model_id": "Qwen/Qwen3-4B",
+        "target_revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+        "canonical_sha256": (
+            "d76daf3c8a9734ed7ea47aa0b84f809a4356ed3232a77b83ce2b0d2088b3ff77"
+        ),
+        "json_separators": "default",
+        "smoke_sha256": (
+            "3dadf1411c2d927965f871c7e62d3a1cd0289319591a1baa246d0d1555ce4918"
+        ),
+        "sample_sha256": (
+            "459e9caafd0d8cdf46af8b91dba8dcb28452b326f0d918c8b1f52105f3835d68"
+        ),
+        "selected_index_sha256": (
+            "3381ea1bfb1af6f30103e11c564b90d4a2cf63629f7f222cdb4a94d5f712b415"
+        ),
+    },
+    "qwen3-8b": {
+        "hf_repo_id": "memset0/nemotron-mixed-800k-qwen3-8b-nothink",
+        "hf_revision": "a6745ec5daae9698f22a312ee5a0306a4aa7788b",
+        "expected_rows": 800000,
+        "target_model_id": "Qwen/Qwen3-8B",
+        "target_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "canonical_sha256": (
+            "f76885a747ca0a663911ade43639e544e8632108048cc82c70ecae203fe10ea1"
+        ),
+        "json_separators": "compact",
+        "smoke_sha256": (
+            "508768c87ba1ecdccef6b6abad30e8b54d812d55fe3e3110d87b3bbac0358cb8"
+        ),
+        "sample_sha256": (
+            "02929af0450bf35274860d9eb3dfc42c7945f3b324288d92f0b08a719e05cfbb"
+        ),
+        "selected_index_sha256": (
+            "bca76ec384e265f5aa6169efe57875487427b9f02fb93ab73689244b615b6eff"
+        ),
+    },
+}
 HASH_MANIFESTS = {
     "dedit/eval/qwen3-4b/SOURCE_MANIFEST.sha256": "dedit/eval/qwen3-4b",
     "dedit/eval/qwen3-8b/SOURCE_MANIFEST.sha256": "dedit/eval/qwen3-8b",
@@ -202,6 +244,99 @@ def verify_model_registry(problems: list[str]) -> None:
             problems.append(f"{path.relative_to(ROOT)}: model hash drifted")
 
 
+def verify_data_registry(problems: list[str]) -> None:
+    registry_path = ROOT / "dedit/data/datasets.json"
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    if registry.get("schema_version") != 1:
+        problems.append("dataset registry schema drifted")
+    if registry.get("canonical_record", {}).get("message_value_coercion") != (
+        "python_str"
+    ):
+        problems.append("canonical message-value coercion drifted")
+    datasets = registry.get("datasets", {})
+    if set(datasets) != set(EXPECTED_DATASETS):
+        problems.append("dataset registry keys drifted")
+        return
+
+    for key, expected in EXPECTED_DATASETS.items():
+        observed = datasets[key]
+        for field in (
+            "hf_repo_id",
+            "hf_revision",
+            "expected_rows",
+            "target_model_id",
+            "target_revision",
+        ):
+            if observed.get(field) != expected[field]:
+                problems.append(f"{key}: dataset {field} drifted")
+        if observed.get("parquet_glob") != "data/train-*.parquet":
+            problems.append(f"{key}: Parquet file selection drifted")
+        if observed.get("enable_thinking") is not False:
+            problems.append(f"{key}: thinking setting drifted")
+        if observed.get("chat_template") != "qwen":
+            problems.append(f"{key}: chat template drifted")
+        if observed.get("aggregate_license") != (
+            "not_declared_in_the_public_dataset_card"
+        ):
+            problems.append(f"{key}: aggregate license status drifted")
+
+        canonical = observed.get("canonical_jsonl", {})
+        if canonical.get("sha256") != expected["canonical_sha256"]:
+            problems.append(f"{key}: canonical JSONL hash drifted")
+        if canonical.get("json_separators") != expected["json_separators"]:
+            problems.append(f"{key}: canonical serialization drifted")
+
+        smoke = observed.get("smoke_sample", {})
+        if smoke.get("rows") != 16:
+            problems.append(f"{key}: source smoke row count drifted")
+        if smoke.get("selection") != "first_rows_in_source_order":
+            problems.append(f"{key}: source smoke selection drifted")
+        if smoke.get("sha256") != expected["smoke_sha256"]:
+            problems.append(f"{key}: source smoke hash drifted")
+
+        sample = observed.get("paper_sample", {})
+        if sample.get("rows") != 200000 or sample.get("seed") != 42:
+            problems.append(f"{key}: paper sample size or seed drifted")
+        if sample.get("algorithm") != "python_random_sample_line_indices_v1":
+            problems.append(f"{key}: paper sample algorithm drifted")
+        if sample.get("order") != "original_input_order":
+            problems.append(f"{key}: paper sample order drifted")
+        if sample.get("sha256") != expected["sample_sha256"]:
+            problems.append(f"{key}: paper sample hash drifted")
+        if sample.get("selected_index_sha256") != (expected["selected_index_sha256"]):
+            problems.append(f"{key}: selected-index hash drifted")
+
+    source_counts = datasets["qwen3-8b"].get("source_counts", {})
+    if sum(source_counts.values()) != datasets["qwen3-8b"]["expected_rows"]:
+        problems.append("qwen3-8b source counts do not sum to the dataset rows")
+
+    smoke_path = ROOT / "dedit/data/smoke/synthetic_conversations.jsonl"
+    smoke_rows = smoke_path.read_text(encoding="utf-8").splitlines()
+    if len(smoke_rows) != 8:
+        problems.append("synthetic smoke data must contain exactly 8 rows")
+    for index, line in enumerate(smoke_rows):
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            problems.append(f"synthetic smoke row {index} is invalid JSON")
+            continue
+        if list(record) != ["conversations"]:
+            problems.append(f"synthetic smoke row {index} fields drifted")
+            continue
+        messages = record["conversations"]
+        if not isinstance(messages, list) or [
+            message.get("role") for message in messages
+        ] != ["user", "assistant"]:
+            problems.append(f"synthetic smoke row {index} role pattern drifted")
+            continue
+        if any(
+            list(message) != ["role", "content"]
+            or not isinstance(message.get("content"), str)
+            for message in messages
+        ):
+            problems.append(f"synthetic smoke row {index} message schema drifted")
+
+
 def verify_eval_manifests(problems: list[str]) -> None:
     targets = {
         "qwen3-4b": EXPECTED_MODELS["qwen3_4b_dedit_w32"],
@@ -234,6 +369,9 @@ def main() -> int:
         ROOT / "scripts/train_dflash.py",
         ROOT / "specforge/core/dflash.py",
         ROOT / "dedit/checkpoints/README.md",
+        ROOT / "dedit/data/datasets.json",
+        ROOT / "dedit/data/smoke/synthetic_conversations.jsonl",
+        ROOT / "dedit/scripts/prepare_training_data.py",
         ROOT / "dedit/scripts/train_dedit.sh",
         ROOT / "dedit/scripts/official_aligned_eval.py",
         ROOT / "dedit/scripts/setup_eval_dependencies.sh",
@@ -308,6 +446,7 @@ def main() -> int:
         problems.append("official aligned evaluator hash drifted")
 
     verify_model_registry(problems)
+    verify_data_registry(problems)
     verify_eval_manifests(problems)
     verify_markdown_links(paths, problems)
     for manifest, base in HASH_MANIFESTS.items():

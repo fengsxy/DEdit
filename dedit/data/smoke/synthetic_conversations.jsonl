@@ -1,0 +1,8 @@
+{"conversations":[{"role":"user","content":"Return the integer after 3."},{"role":"assistant","content":"4"}]}
+{"conversations":[{"role":"user","content":"Write the lowercase form of HELLO."},{"role":"assistant","content":"hello"}]}
+{"conversations":[{"role":"user","content":"Complete the sequence: a, b, c, ..."},{"role":"assistant","content":"d"}]}
+{"conversations":[{"role":"user","content":"What is 7 minus 2?"},{"role":"assistant","content":"5"}]}
+{"conversations":[{"role":"user","content":"Reply with the color of a clear daytime sky."},{"role":"assistant","content":"blue"}]}
+{"conversations":[{"role":"user","content":"Reverse the string abc."},{"role":"assistant","content":"cba"}]}
+{"conversations":[{"role":"user","content":"Name the Boolean value opposite to true."},{"role":"assistant","content":"false"}]}
+{"conversations":[{"role":"user","content":"Output the first positive even number."},{"role":"assistant","content":"2"}]}

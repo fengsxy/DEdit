@@ -9,13 +9,16 @@ and the evidence boundaries documented in the paper artifacts.
 1. `README.md` for scope and entry points.
 2. `docs/INSTALL.md` for the supported environment.
 3. `docs/REPRODUCIBILITY.md` for frozen training and evaluation settings.
-4. `dedit/checkpoints/README.md` for Hugging Face repositories and hashes.
+4. `dedit/data/datasets.json` for pinned dataset lineage and exact hashes.
+5. `dedit/checkpoints/README.md` for Hugging Face repositories and hashes.
 
 ## Main implementation
 
 - Training objective and ProposalMix canvas: `specforge/core/dflash.py`
 - Trainer: `scripts/train_dflash.py`
 - Portable training launcher: `dedit/scripts/train_dedit.sh`
+- Pinned public-data converter: `dedit/scripts/prepare_training_data.py`
+- Dataset registry and synthetic smoke data: `dedit/data/`
 - Qwen3-4B/8B W16 and W32 configs: `dedit/configs/`
 - P1-P4 evaluators: `dedit/eval/qwen3-4b/` and `dedit/eval/qwen3-8b/`
 - Paper-facing aggregates: `dedit/artifacts/`
@@ -34,6 +37,8 @@ during release preparation and will use the same URLs after publication.
 ## Frozen protocol
 
 - Target revisions must match `docs/REPRODUCIBILITY.md`.
+- Dataset revisions, canonical JSONL hashes, and 200K selected-index hashes
+  must match `dedit/data/datasets.json`.
 - Qwen generation uses `enable_thinking=False`.
 - Main paper evaluation uses BF16, SDPA, greedy decoding, and one eager target
   verification per speculative round.
@@ -46,6 +51,7 @@ during release preparation and will use the same URLs after publication.
 
 ```bash
 python dedit/scripts/verify_release.py
+python dedit/tests_test_data_pipeline.py
 python dedit/eval/qwen3-4b/verify_setup.py --static-only
 python dedit/eval/qwen3-8b/verify_setup.py --static-only
 python -m compileall -q dedit scripts specforge

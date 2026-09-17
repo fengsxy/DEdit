@@ -39,13 +39,40 @@ The paper runs used Python 3.11, PyTorch 2.9.1, Transformers 4.57.1, BF16,
 and SDPA. Exact package versions and runtime notes are described in
 [`docs/INSTALL.md`](docs/INSTALL.md).
 
+## Prepare the pinned training data
+
+The complete target-aligned corpora already exist publicly on Hugging Face:
+
+- [Qwen3-4B 800K at the paper revision](https://huggingface.co/datasets/memset0/nemotron-mixed-800k-qwen3-4b-nothink/commit/df5f236bf69ce3c5bcd7eef54f246e403a49800d)
+- [Qwen3-8B 800K at the paper revision](https://huggingface.co/datasets/memset0/nemotron-mixed-800k-qwen3-8b-nothink/commit/a6745ec5daae9698f22a312ee5a0306a4aa7788b)
+
+Materialize the exact canonical JSONL and deterministic 200K continuation
+sample with:
+
+```bash
+python dedit/scripts/prepare_training_data.py \
+  --dataset qwen3-4b \
+  --output-dir prepared-data/qwen3-4b
+```
+
+Use `--dataset qwen3-8b` and a separate output directory for the 8B corpus.
+The command pins the source revision and fails if the source row count, full
+JSONL hash, 16-row source smoke hash, 200K sample hash, or selected indices
+differ from the paper data.
+Exact machine-readable lineage is in
+[`dedit/data/datasets.json`](dedit/data/datasets.json).
+
+The eight records in
+[`dedit/data/smoke/synthetic_conversations.jsonl`](dedit/data/smoke/synthetic_conversations.jsonl)
+are self-authored loader smoke data, not paper training data.
+
 ## Train DEdit at W16
 
 ```bash
 export TARGET_MODEL=Qwen/Qwen3-4B
 export DRAFT_CONFIG=dedit/configs/qwen3-4b-dedit-w16.json
-export TRAIN_DATA=/path/to/target-aligned.jsonl
-export OUTPUT_DIR=/path/to/output
+export TRAIN_DATA=$PWD/prepared-data/qwen3-4b/nemotron-mixed-800k-qwen3-4b-nothink.jsonl
+export OUTPUT_DIR=$PWD/outputs/qwen3-4b-dedit-w16
 
 bash dedit/scripts/train_dedit.sh
 ```
@@ -66,9 +93,9 @@ checkpoint compatibility:
 ```bash
 export TARGET_MODEL=Qwen/Qwen3-4B
 export DRAFT_CONFIG=dedit/configs/qwen3-4b-dedit-w32.json
-export TRAIN_DATA=/path/to/fixed-200k-sample.jsonl
-export INIT_CHECKPOINT=/path/to/dedit-w16
-export OUTPUT_DIR=/path/to/dedit-w32
+export TRAIN_DATA=$PWD/prepared-data/qwen3-4b/nemotron-mixed-800k-qwen3-4b-nothink-sample200k-seed42.jsonl
+export INIT_CHECKPOINT=$PWD/outputs/qwen3-4b-dedit-w16
+export OUTPUT_DIR=$PWD/outputs/qwen3-4b-dedit-w32
 export BLOCK_SIZE=32
 export NUM_ANCHORS=192
 export LOSS_DECAY_GAMMA=15

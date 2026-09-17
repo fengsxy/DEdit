@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "canonical_record": {
+    "fields": [
+      "conversations"
+    ],
+    "message_fields": [
+      "role",
+      "content"
+    ],
+    "message_value_coercion": "python_str",
+    "encoding": "utf-8",
+    "line_ending": "\n",
+    "ensure_ascii": false
+  },
+  "datasets": {
+    "qwen3-4b": {
+      "hf_repo_id": "memset0/nemotron-mixed-800k-qwen3-4b-nothink",
+      "hf_revision": "df5f236bf69ce3c5bcd7eef54f246e403a49800d",
+      "split": "train",
+      "parquet_glob": "data/train-*.parquet",
+      "source_columns": [
+        "generator",
+        "id",
+        "conversations",
+        "source",
+        "thinking"
+      ],
+      "expected_rows": 799864,
+      "expected_generator": "Qwen3-4B",
+      "expected_role_pattern": [
+        "user",
+        "assistant"
+      ],
+      "target_model_id": "Qwen/Qwen3-4B",
+      "target_revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+      "chat_template": "qwen",
+      "enable_thinking": false,
+      "generation_settings_status": "exact_response_sampling_parameters_are_not_declared_in_the_public_dataset_card_or_recovered_release_artifacts",
+      "aggregate_license": "not_declared_in_the_public_dataset_card",
+      "source_families": [
+        "CodeAlpaca-20k",
+        "Nemotron-Post-Training-Dataset-v2/chat",
+        "Nemotron-Post-Training-Dataset-v2/code",
+        "Nemotron-Post-Training-Dataset-v2/math"
+      ],
+      "canonical_jsonl": {
+        "filename": "nemotron-mixed-800k-qwen3-4b-nothink.jsonl",
+        "manifest_filename": "nemotron-mixed-800k-qwen3-4b-nothink.data_manifest.json",
+        "json_separators": "default",
+        "sha256": "d76daf3c8a9734ed7ea47aa0b84f809a4356ed3232a77b83ce2b0d2088b3ff77"
+      },
+      "smoke_sample": {
+        "filename": "nemotron-800k-qwen3-4b-smoke16.jsonl",
+        "rows": 16,
+        "selection": "first_rows_in_source_order",
+        "sha256": "3dadf1411c2d927965f871c7e62d3a1cd0289319591a1baa246d0d1555ce4918"
+      },
+      "paper_sample": {
+        "filename": "nemotron-mixed-800k-qwen3-4b-nothink-sample200k-seed42.jsonl",
+        "manifest_filename": "nemotron-mixed-800k-qwen3-4b-nothink-sample200k-seed42.jsonl.sample_manifest.json",
+        "rows": 200000,
+        "seed": 42,
+        "algorithm": "python_random_sample_line_indices_v1",
+        "order": "original_input_order",
+        "sha256": "459e9caafd0d8cdf46af8b91dba8dcb28452b326f0d918c8b1f52105f3835d68",
+        "selected_index_sha256": "3381ea1bfb1af6f30103e11c564b90d4a2cf63629f7f222cdb4a94d5f712b415"
+      }
+    },
+    "qwen3-8b": {
+      "hf_repo_id": "memset0/nemotron-mixed-800k-qwen3-8b-nothink",
+      "hf_revision": "a6745ec5daae9698f22a312ee5a0306a4aa7788b",
+      "split": "train",
+      "parquet_glob": "data/train-*.parquet",
+      "source_columns": [
+        "generator",
+        "id",
+        "conversations",
+        "source",
+        "thinking"
+      ],
+      "expected_rows": 800000,
+      "expected_generator": "Qwen3-8B",
+      "expected_role_pattern": [
+        "user",
+        "assistant"
+      ],
+      "target_model_id": "Qwen/Qwen3-8B",
+      "target_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "chat_template": "qwen",
+      "enable_thinking": false,
+      "generation_settings_status": "exact_response_sampling_parameters_are_not_declared_in_the_public_dataset_card_or_recovered_release_artifacts",
+      "aggregate_license": "not_declared_in_the_public_dataset_card",
+      "source_families": [
+        "CodeAlpaca-20k",
+        "Nemotron-Post-Training-Dataset-v2/chat",
+        "Nemotron-Post-Training-Dataset-v2/code",
+        "Nemotron-Post-Training-Dataset-v2/math"
+      ],
+      "source_counts": {
+        "CodeAlpaca-20k": 20022,
+        "Nemotron-Post-Training-Dataset-v2/chat": 365511,
+        "Nemotron-Post-Training-Dataset-v2/code": 175000,
+        "Nemotron-Post-Training-Dataset-v2/math": 239467
+      },
+      "canonical_jsonl": {
+        "filename": "nemotron-mixed-800k-qwen3-8b-nothink.jsonl",
+        "manifest_filename": "nemotron-mixed-800k-qwen3-8b-nothink.data_manifest.json",
+        "json_separators": "compact",
+        "sha256": "f76885a747ca0a663911ade43639e544e8632108048cc82c70ecae203fe10ea1"
+      },
+      "smoke_sample": {
+        "filename": "nemotron-800k-qwen3-8b-smoke16.jsonl",
+        "rows": 16,
+        "selection": "first_rows_in_source_order",
+        "sha256": "508768c87ba1ecdccef6b6abad30e8b54d812d55fe3e3110d87b3bbac0358cb8"
+      },
+      "paper_sample": {
+        "filename": "nemotron-mixed-800k-qwen3-8b-nothink-sample200k-seed42.jsonl",
+        "manifest_filename": "nemotron-mixed-800k-qwen3-8b-nothink-sample200k-seed42.jsonl.sample_manifest.json",
+        "rows": 200000,
+        "seed": 42,
+        "algorithm": "python_random_sample_line_indices_v1",
+        "order": "original_input_order",
+        "sha256": "02929af0450bf35274860d9eb3dfc42c7945f3b324288d92f0b08a719e05cfbb",
+        "selected_index_sha256": "bca76ec384e265f5aa6169efe57875487427b9f02fb93ab73689244b615b6eff"
+      }
+    }
+  }
+}
