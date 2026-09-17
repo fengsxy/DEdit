@@ -359,6 +359,25 @@ def verify_eval_manifests(problems: list[str]) -> None:
                 problems.append(f"{path.relative_to(ROOT)}: source pin drifted")
 
 
+def verify_target_registry(problems: list[str]) -> None:
+    path = ROOT / "dedit/configs/targets.json"
+    registry = json.loads(path.read_text(encoding="utf-8"))
+    if registry.get("schema_version") != 1:
+        problems.append("target registry schema drifted")
+    targets = registry.get("targets", {})
+    if set(targets) != set(EXPECTED_DATASETS):
+        problems.append("target registry keys drifted")
+        return
+    for key, target in targets.items():
+        expected = EXPECTED_DATASETS[key]
+        if target.get("model_id") != expected["target_model_id"]:
+            problems.append(f"{key}: target model ID drifted")
+        if target.get("revision") != expected["target_revision"]:
+            problems.append(f"{key}: target revision drifted")
+        if re.fullmatch(r"[0-9a-f]{64}", target.get("config_sha256", "")) is None:
+            problems.append(f"{key}: target config digest is invalid")
+
+
 def main() -> int:
     required = [
         ROOT / "README.md",
@@ -368,11 +387,19 @@ def main() -> int:
         ROOT / "docs/REPRODUCIBILITY.md",
         ROOT / "scripts/train_dflash.py",
         ROOT / "specforge/core/dflash.py",
+        ROOT / "specforge/training_steps.py",
         ROOT / "dedit/checkpoints/README.md",
+        ROOT / "dedit/configs/targets.json",
         ROOT / "dedit/data/datasets.json",
         ROOT / "dedit/data/smoke/synthetic_conversations.jsonl",
         ROOT / "dedit/scripts/prepare_training_data.py",
+        ROOT / "dedit/scripts/resolve_target_snapshot.py",
+        ROOT / "dedit/scripts/smoke_train.sh",
         ROOT / "dedit/scripts/train_dedit.sh",
+        ROOT / "dedit/scripts/train_paper_qwen3_4b_w16.sh",
+        ROOT / "dedit/scripts/train_paper_qwen3_4b_w32.sh",
+        ROOT / "dedit/scripts/train_paper_qwen3_8b_w16.sh",
+        ROOT / "dedit/scripts/train_paper_qwen3_8b_w32.sh",
         ROOT / "dedit/scripts/official_aligned_eval.py",
         ROOT / "dedit/scripts/setup_eval_dependencies.sh",
         ROOT / "dedit/configs/qwen3-4b-dedit-w16.json",
@@ -447,6 +474,7 @@ def main() -> int:
 
     verify_model_registry(problems)
     verify_data_registry(problems)
+    verify_target_registry(problems)
     verify_eval_manifests(problems)
     verify_markdown_links(paths, problems)
     for manifest, base in HASH_MANIFESTS.items():

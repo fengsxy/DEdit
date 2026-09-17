@@ -17,7 +17,8 @@ training implementation used by the selected paper checkpoints.
 - W16 and W32 Qwen3-4B/8B drafter configs.
 - Portable launchers for W16 training and weights-only W16-to-W32 continuation.
 - Fixed-depth P1-P4 evaluation code with CUDA-Graph drafter paths.
-- Small paper-result summaries, source hashes, and experiment lineage metadata.
+- Small paper-result summaries, source-integrity manifests, and experiment
+  lineage metadata.
 - Release checks that reject model weights, credentials, oversized files, and
   generated logs from the Git repository.
 
@@ -56,9 +57,8 @@ python dedit/scripts/prepare_training_data.py \
 ```
 
 Use `--dataset qwen3-8b` and a separate output directory for the 8B corpus.
-The command pins the source revision and fails if the source row count, full
-JSONL hash, 16-row source smoke hash, 200K sample hash, or selected indices
-differ from the paper data.
+The command pins the source revision and validates the generated files against
+the machine-readable paper lineage.
 Exact machine-readable lineage is in
 [`dedit/data/datasets.json`](dedit/data/datasets.json).
 
@@ -66,48 +66,59 @@ The eight records in
 [`dedit/data/smoke/synthetic_conversations.jsonl`](dedit/data/smoke/synthetic_conversations.jsonl)
 are self-authored loader smoke data, not paper training data.
 
-## Train DEdit at W16
+## Smoke-test training
 
 ```bash
-export TARGET_MODEL=Qwen/Qwen3-4B
-export DRAFT_CONFIG=dedit/configs/qwen3-4b-dedit-w16.json
+export TARGET_KEY=qwen3-4b
+export TRAIN_DATA=$PWD/prepared-data/qwen3-4b/nemotron-800k-qwen3-4b-smoke16.jsonl
+export OUTPUT_DIR=$PWD/outputs/qwen3-4b-smoke
+
+bash dedit/scripts/smoke_train.sh
+```
+
+This is a one-GPU, one-update HF-backend check. It tests loading, data
+processing, the objective, and checkpoint writing; it is not the paper-scale
+configuration.
+
+## Train the paper W16 model
+
+The paper launcher requires 16 training processes, global batch 16, and the
+SGLang target backend. For a two-node, eight-GPU-per-node allocation, run on
+each node with the appropriate `NODE_RANK`:
+
+```bash
+export NNODES=2
+export NPROC_PER_NODE=8
+export NODE_RANK=0
+export MASTER_ADDR=host-running-rank-0
 export TRAIN_DATA=$PWD/prepared-data/qwen3-4b/nemotron-mixed-800k-qwen3-4b-nothink.jsonl
 export OUTPUT_DIR=$PWD/outputs/qwen3-4b-dedit-w16
 
-bash dedit/scripts/train_dedit.sh
+bash dedit/scripts/train_paper_qwen3_4b_w16.sh
 ```
 
-The default launcher uses all-token CE on both trained passes and ProposalMix
-input construction. The historical implementation flags are retained for
-checkpoint compatibility:
-
-```text
---oput --oput-mode gt_guided
---oput-pass1-loss all
---oput-pass2-fill token
---oput-pass2-loss all
-```
+The launcher resolves the Qwen target at the repository's fixed revision
+before starting. It fails if the world size or effective global batch differs
+from the paper protocol. Use `train_paper_qwen3_8b_w16.sh` for Qwen3-8B.
 
 ## Continue W16 to W32
 
 ```bash
-export TARGET_MODEL=Qwen/Qwen3-4B
-export DRAFT_CONFIG=dedit/configs/qwen3-4b-dedit-w32.json
+export NNODES=2
+export NPROC_PER_NODE=8
+export NODE_RANK=0
+export MASTER_ADDR=host-running-rank-0
 export TRAIN_DATA=$PWD/prepared-data/qwen3-4b/nemotron-mixed-800k-qwen3-4b-nothink-sample200k-seed42.jsonl
-export INIT_CHECKPOINT=$PWD/outputs/qwen3-4b-dedit-w16
+export INIT_CHECKPOINT=$PWD/outputs/qwen3-4b-dedit-w16/epoch_6_step_FINAL
 export OUTPUT_DIR=$PWD/outputs/qwen3-4b-dedit-w32
-export BLOCK_SIZE=32
-export NUM_ANCHORS=192
-export LOSS_DECAY_GAMMA=15
-export LEARNING_RATE=1e-4
-export NUM_EPOCHS=1
-export STOP_AFTER_STEP=3000
 
-bash dedit/scripts/train_dedit.sh
+bash dedit/scripts/train_paper_qwen3_4b_w32.sh
 ```
 
-This is a weights-only continuation: optimizer, scheduler, epoch, and global
-step start fresh.
+Replace `epoch_6_step_FINAL` with the completed W16 checkpoint directory. This
+is a weights-only continuation: optimizer, scheduler, and step counters start
+fresh, and the script stops after 3,000 optimizer updates. Use
+`train_paper_qwen3_8b_w32.sh` for Qwen3-8B.
 
 ## Evaluate
 
@@ -125,11 +136,19 @@ python dedit/eval/qwen3-4b/verify_setup.py
 OUTPUT_ROOT=$PWD/outputs/qwen3-4b \
 RUN_KIND=screen SUITE=gsm8k NPROC_PER_NODE=1 \
 bash dedit/eval/qwen3-4b/run_suite.sh
+
+python dedit/scripts/summarize_eval.py \
+  --target qwen3-4b \
+  --output-root outputs/qwen3-4b \
+  --run-kind screen
 ```
 
-See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) for P1-P4 execution,
-output-parity gates, and full seven-suite aggregation. Automated agents should
-start with [`agent_readme.md`](agent_readme.md).
+Run all seven screen suites before summarizing. Every full suite command must
+then set `SCREEN_SUMMARY=outputs/qwen3-4b/screen_summary.json`; the launcher
+rejects full runs without a passing seven-suite gate. See
+[`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) for complete P1-P4
+execution and aggregation. Automated agents should start with
+[`agent_readme.md`](agent_readme.md).
 
 ## Checkpoints
 

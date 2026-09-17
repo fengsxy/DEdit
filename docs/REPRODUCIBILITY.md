@@ -91,8 +91,16 @@ artifacts, so this release does not assert values for them.
 
 ## Training
 
-`dedit/scripts/train_dedit.sh` is the portable launcher. Its defaults reproduce
-the W16 objective:
+The public entry points separate portability checks from paper-scale runs:
+
+- `dedit/scripts/smoke_train.sh` runs one HF-backend optimizer update;
+- `train_paper_qwen3_4b_w16.sh` and `train_paper_qwen3_8b_w16.sh` launch W16;
+- `train_paper_qwen3_4b_w32.sh` and `train_paper_qwen3_8b_w32.sh` launch the
+  fixed W32 continuation.
+
+All launchers resolve the selected Qwen target to the fixed revision in
+`dedit/configs/targets.json` before loading the target, tokenizer, embedding,
+or output head. The shared objective is:
 
 - all-token P1 CE plus all-token P2 CE;
 - ProposalMix threshold 0.5;
@@ -100,19 +108,16 @@ the W16 objective:
 - remaining positions filled with P1 predictions;
 - no probability-L1 auxiliary loss.
 
-Set `TARGET_BACKEND=sglang` for the paper's target-hidden-state generation
-backend. `TARGET_BACKEND=hf` is provided as a simpler portability path and must
-not be assumed timing-equivalent.
-
-The paper W16 runs used 16 GPUs and global batch 16. The controlled 100K
-ablations used global batch 8. Keep the global batch fixed when comparing
-methods.
+The paper scripts hard-code the SGLang backend and require 16 GPUs with
+effective global batch 16. The smoke script uses the HF backend only as a
+portability check and must not be assumed timing-equivalent. The controlled
+100K ablations used global batch 8.
 
 ## W32 continuation
 
-Set `INIT_CHECKPOINT` and `STOP_AFTER_STEP=3000`. The trainer validates the
-drafter architecture, loads model weights strictly, and leaves optimizer,
-scheduler, epoch, and global step fresh.
+Set `INIT_CHECKPOINT` and use the target-specific W32 paper script. The trainer
+validates the drafter architecture, loads model weights strictly, leaves the
+optimizer and scheduler fresh, and stops after 3,000 optimizer updates.
 
 The W32 config keeps the five-layer architecture and changes the proposal
 window. Do not resume the W16 optimizer state for this experiment.
@@ -160,10 +165,22 @@ NPROC_PER_NODE=1 \
 bash dedit/eval/qwen3-4b/run_suite.sh
 ```
 
-Repeat this for all seven suite names in the manifest. Set `NPROC_PER_NODE` to
-the number of local GPUs. After every screen cell passes, rerun with
-`RUN_KIND=full`; full runs use the bundled 2,048-token manifest and mirrored
-P1-P4 timing order.
+Repeat this for all seven suite names in the manifest, then create the required
+seven-suite gate:
+
+```bash
+python dedit/scripts/summarize_eval.py \
+  --target qwen3-4b \
+  --output-root outputs/qwen3-4b \
+  --run-kind screen
+```
+
+Every full suite run must set
+`SCREEN_SUMMARY=outputs/qwen3-4b/screen_summary.json`. The launcher validates
+that file before allocating the full 2,048-token run and rejects a missing or
+incomplete screen. After all seven full suites finish, aggregate them with
+`--run-kind full`. `RESULTS.sha256` contains paths relative to `OUTPUT_ROOT`,
+so it remains verifiable after moving the result directory.
 
 Before accepting a full run:
 
@@ -173,7 +190,8 @@ Before accepting a full run:
 4. Run P1-P4 on the screen set.
 5. Require target-output parity and one-verification-per-round invariants.
 6. Run the full manifest only after the screen gate passes.
-7. Aggregate mirrored timing repetitions with `summarize_eval.py`.
+7. Aggregate mirrored timing repetitions with target-explicit
+   `summarize_eval.py`.
 
 Each target-specific evaluator exposes only its selected DEdit W32 checkpoint.
 Set `DEDIT_QWEN3_4B_W32` or `DEDIT_QWEN3_8B_W32` to the downloaded directory.

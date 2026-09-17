@@ -41,9 +41,13 @@ exclude = ["configs*", "scripts*", "tests*"]
 [project.optional-dependencies]
 dev = [
     "pre-commit",
-    "unittest"
+    "pytest==8.3.5"
 ]
 fa = ["flash-attn"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+python_files = ["test_*.py", "tests_test_*.py"]
 
 [tool.setuptools.dynamic]
 version = {file = "version.txt"}

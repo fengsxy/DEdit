@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main() -> None:
+def test_onepass_contract() -> None:
     onepass = (ROOT / "gtp_graphed_onepass.py").read_text(encoding="utf-8")
     evaluator = (ROOT / "unified_eval.py").read_text(encoding="utf-8")
     assert "class GraphedOnePass" in onepass
@@ -21,4 +21,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    test_onepass_contract()

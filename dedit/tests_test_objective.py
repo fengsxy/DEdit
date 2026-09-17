@@ -2,13 +2,14 @@ import math
 
 import torch
 
-from specforge.core.dflash import (
-    OnlineDFlashModel,
-    build_l1_token_mask,
-    combine_ce_and_l1,
-    gather_causal_teacher_hidden,
-    probability_l1_per_token,
-)
+from dedit.tests.dflash_test_loader import load_dflash_module
+
+dflash = load_dflash_module()
+OnlineDFlashModel = dflash.OnlineDFlashModel
+build_l1_token_mask = dflash.build_l1_token_mask
+combine_ce_and_l1 = dflash.combine_ce_and_l1
+gather_causal_teacher_hidden = dflash.gather_causal_teacher_hidden
+probability_l1_per_token = dflash.probability_l1_per_token
 
 
 class CountingLinear(torch.nn.Linear):

@@ -27,8 +27,11 @@ bash dedit/eval/qwen3-8b/run_suite.sh
 
 Set `NPROC_PER_NODE` to the number of local GPUs. Screen runs use 20 prompts
 and 128 generated tokens. Full runs use all 3,405 prompts / 3,485 response
-turns, 2,048 generated tokens, and symmetric P1-P4 timing repeats.
+turns, 2,048 generated tokens, and symmetric P1-P4 timing repeats. Run all
+seven screen suites, create `screen_summary.json` with
+`dedit/scripts/summarize_eval.py --target qwen3-8b --run-kind screen`, and pass
+that file as `SCREEN_SUMMARY` to every full suite command.
 
 The W32 checkpoint is a 3,000-update weights-only continuation from W16 with a
-fresh optimizer and scheduler. Its exact model hash is pinned in `models.json`
-and in the Hugging Face checkpoint manifest.
+fresh optimizer and scheduler. Its machine-readable identity is registered in
+`models.json` and the Hugging Face checkpoint manifest.

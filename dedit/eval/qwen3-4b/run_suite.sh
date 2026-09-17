@@ -20,9 +20,12 @@ case "$RUN_KIND" in
     MANIFEST="$BUNDLE_DIR/manifests/full.json"
     MAX_NEW_TOKENS=${MAX_NEW_TOKENS:-2048}
     BASELINE_SPOT_CHECK=${BASELINE_SPOT_CHECK:-0.1}
-    if [[ -n "${SCREEN_SUMMARY:-}" ]]; then
-      "$PYTHON" "$BUNDLE_DIR/verify_screen_gate.py" "$SCREEN_SUMMARY"
+    : "${SCREEN_SUMMARY:?RUN_KIND=full requires the passing seven-suite screen_summary.json}"
+    if [[ ! -f "$SCREEN_SUMMARY" ]]; then
+      printf 'screen summary does not exist: %s\n' "$SCREEN_SUMMARY" >&2
+      exit 2
     fi
+    "$PYTHON" "$BUNDLE_DIR/verify_screen_gate.py" "$SCREEN_SUMMARY"
     ;;
   *)
     printf 'unknown RUN_KIND: %s\n' "$RUN_KIND" >&2
@@ -137,5 +140,14 @@ else
       "$SUITE_DIR/$MODEL_KEY/pass${passes}_a.jsonl" \
       "$SUITE_DIR/$MODEL_KEY/pass${passes}_b.jsonl" \
       "$SUITE_DIR/comparisons/pass${passes}_b_vs_a.json"
+  done
+  for replicate in a b; do
+    for pair in "1:2" "2:3" "3:4"; do
+      IFS=: read -r reference candidate <<< "$pair"
+      compare \
+        "$SUITE_DIR/$MODEL_KEY/pass${reference}_${replicate}.jsonl" \
+        "$SUITE_DIR/$MODEL_KEY/pass${candidate}_${replicate}.jsonl" \
+        "$SUITE_DIR/comparisons/pass${candidate}_vs_pass${reference}_${replicate}.json"
+    done
   done
 fi

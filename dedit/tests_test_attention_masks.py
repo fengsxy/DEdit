@@ -1,6 +1,8 @@
 import torch
 
-from specforge.core.dflash import create_dflash_sdpa_mask
+from dedit.tests.dflash_test_loader import load_dflash_module
+
+create_dflash_sdpa_mask = load_dflash_module().create_dflash_sdpa_mask
 
 
 def build_masks():

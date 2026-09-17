@@ -107,6 +107,7 @@ def main() -> None:
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--run-kind", choices=["screen", "full"], required=True)
     args = parser.parse_args()
+    args.output_root = args.output_root.resolve()
 
     models = read_json(HERE / "models.json")
     model = models[MODEL_KEY]
@@ -124,10 +125,7 @@ def main() -> None:
         baseline = suite_dir / "baseline.jsonl"
         if not baseline.is_file():
             raise FileNotFoundError(baseline)
-        baseline_summary = baseline.with_suffix(".summary.json")
-        if not baseline_summary.is_file():
-            raise FileNotFoundError(baseline_summary)
-        result_files.extend([baseline, baseline_summary])
+        result_files.append(baseline)
         suite_metrics[suite] = {}
         for passes in PASSES:
             mode = f"pass{passes}"
@@ -260,7 +258,8 @@ def main() -> None:
         "status": "screened" if args.run_kind == "screen" else "evaluated",
         "protocol": {
             "method": "DEdit 5L CE Qwen3-8B",
-            "checkpoint": model["checkpoint"],
+            "checkpoint": model["hf_repo"],
+            "checkpoint_env": model["checkpoint_env"],
             "role": model["role"],
             "training_objective": "all-token P1/P2 CE",
             "block_size": model["window"],
@@ -375,8 +374,15 @@ def main() -> None:
         "SCREEN_RESULTS.sha256" if args.run_kind == "screen" else "RESULTS.sha256"
     )
     manifest_path = args.output_root / manifest_name
+    manifest_entries = []
+    for path in sorted(
+        {path.resolve() for path in result_files},
+        key=lambda path: path.relative_to(args.output_root).as_posix(),
+    ):
+        relative = path.relative_to(args.output_root)
+        manifest_entries.append(f"{sha256_file(path)}  {relative.as_posix()}\n")
     manifest_path.write_text(
-        "".join(f"{sha256_file(path)}  {path}\n" for path in sorted(set(result_files))),
+        "".join(manifest_entries),
         encoding="utf-8",
     )
     print(json.dumps(result, sort_keys=True))

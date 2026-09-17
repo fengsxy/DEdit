@@ -4,12 +4,15 @@
 
 import argparse
 import functools
+import hashlib
+import json
 import logging
-import math
 import os
+import re
 import shutil
 import time
 import warnings
+from pathlib import Path
 from typing import Optional, Tuple
 
 import torch
@@ -36,6 +39,13 @@ from specforge.modeling.target.dflash_target_model import (
 from specforge.modeling.target.target_utils import TargetEmbeddingsAndHead
 from specforge.optimizer import BF16Optimizer
 from specforge.tracker import create_tracker
+from specforge.training_steps import (
+    accumulation_group_size,
+    optimizer_update_due,
+    planned_optimizer_steps,
+    require_matching_block_size,
+    restore_training_progress,
+)
 from specforge.utils import (
     get_last_checkpoint,
     get_local_device,
@@ -49,6 +59,15 @@ def parse_args():
 
     model_group = parser.add_argument_group("model")
     model_group.add_argument("--target-model-path", type=str, required=True)
+    model_group.add_argument("--target-snapshot-metadata", type=str, default=None)
+    model_group.add_argument(
+        "--require-pinned-target-snapshot",
+        action="store_true",
+        help=(
+            "Require a local immutable target snapshot and validate it against "
+            "the launcher-generated metadata."
+        ),
+    )
     model_group.add_argument(
         "--target-model-backend",
         type=str,
@@ -250,7 +269,7 @@ def parse_args():
         default=None,
         help=(
             "Load draft model weights from this checkpoint while starting a fresh "
-            "optimizer, scheduler, epoch, and global step."
+            "optimizer, scheduler, epoch, and optimizer-step counter."
         ),
     )
     training_group.add_argument(
@@ -258,8 +277,8 @@ def parse_args():
         type=int,
         default=None,
         help=(
-            "Stop after this global step without changing the scheduler's planned "
-            "total steps. The stopping step is checkpointed before exit."
+            "Stop after this many optimizer updates without changing the "
+            "scheduler's planned total. The stopping update is checkpointed."
         ),
     )
 
@@ -291,6 +310,51 @@ def parse_args():
     return parser.parse_args()
 
 
+def validate_target_snapshot(args) -> None:
+    metadata_value = args.target_snapshot_metadata
+    if args.require_pinned_target_snapshot and not metadata_value:
+        raise ValueError(
+            "--require-pinned-target-snapshot needs --target-snapshot-metadata"
+        )
+    if not metadata_value:
+        return
+
+    target_path = Path(args.target_model_path).resolve()
+    metadata_path = Path(metadata_value).resolve()
+    if not target_path.is_dir():
+        raise FileNotFoundError(
+            f"pinned target must be a local snapshot directory: {target_path}"
+        )
+    if not metadata_path.is_file():
+        raise FileNotFoundError(metadata_path)
+
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    if metadata.get("schema_version") != 1:
+        raise ValueError("unsupported target snapshot metadata schema")
+    revision = metadata.get("revision", "")
+    if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
+        raise ValueError("target revision is not an exact commit SHA")
+    recorded_path = Path(metadata["snapshot_path"]).resolve()
+    if recorded_path != target_path:
+        raise ValueError(
+            f"target snapshot path differs from metadata: {target_path} != "
+            f"{recorded_path}"
+        )
+    if target_path.name != revision:
+        raise ValueError("target snapshot directory does not match its revision")
+
+    config_path = target_path / "config.json"
+    if not config_path.is_file():
+        raise FileNotFoundError(config_path)
+    actual_config_sha256 = hashlib.sha256(config_path.read_bytes()).hexdigest()
+    if actual_config_sha256 != metadata.get("config_sha256"):
+        raise ValueError("target config does not match the pinned snapshot metadata")
+
+    args.target_model_id = metadata["model_id"]
+    args.target_model_revision = revision
+    args.target_config_sha256 = actual_config_sha256
+
+
 def build_models(args) -> Tuple[DFlashTargetModel, DFlashDraftModel]:
     """Build target model (backend wrapper) and draft model."""
     print_on_rank0(
@@ -316,14 +380,10 @@ def build_models(args) -> Tuple[DFlashTargetModel, DFlashDraftModel]:
     if args.draft_config_path:
         draft_config = AutoConfig.from_pretrained(args.draft_config_path)
         print_on_rank0(f"Loaded draft config from {args.draft_config_path}")
-        # Warn if command-line args differ from config
-        if (
-            hasattr(draft_config, "block_size")
-            and draft_config.block_size != args.block_size
-        ):
-            print_on_rank0(
-                f"Warning: checkpoint block_size ({draft_config.block_size}) differs from "
-                f"command-line arg ({args.block_size}). Using checkpoint value."
+        if hasattr(draft_config, "block_size"):
+            require_matching_block_size(
+                draft_config.block_size,
+                args.block_size,
             )
     else:
         target_config = AutoConfig.from_pretrained(args.target_model_path)
@@ -417,9 +477,18 @@ def build_dataloader(args, tokenizer) -> Tuple[DataLoader, Optional[DataLoader]]
     return train_dataloader, eval_dataloader
 
 
-def save_checkpoint(args, epoch, step, dflash_model, draft_model, optimizer):
+def save_checkpoint(
+    args,
+    epoch,
+    optimizer_step,
+    micro_step,
+    micro_step_in_epoch,
+    dflash_model,
+    draft_model,
+    optimizer,
+):
     """Save checkpoint."""
-    save_dir = os.path.join(args.output_dir, f"epoch_{epoch}_step_{step}")
+    save_dir = os.path.join(args.output_dir, f"epoch_{epoch}_step_{optimizer_step}")
     if dist.get_rank() == 0:
         os.makedirs(save_dir, exist_ok=True)
     dist.barrier()
@@ -436,7 +505,11 @@ def save_checkpoint(args, epoch, step, dflash_model, draft_model, optimizer):
             torch.save(
                 {
                     "epoch": epoch,
-                    "global_step": step,
+                    "optimizer_step": optimizer_step,
+                    "global_step": optimizer_step,
+                    "micro_step": micro_step,
+                    "micro_step_in_epoch": micro_step_in_epoch,
+                    "step_unit": "optimizer_update",
                     "args": args,
                     **optimizer.state_dict(),
                 },
@@ -467,7 +540,8 @@ def record_metrics(
     loss: float,
     accuracy: float,
     loss_metrics,
-    global_step: int,
+    optimizer_step: int,
+    total_steps: int,
     tracker,
     optimizer,
     train_dataloader=None,
@@ -492,15 +566,15 @@ def record_metrics(
     logdict[f"{mode}/overwrite_fraction"] = overwrite_fraction
 
     print_on_rank0(
-        f"{mode.capitalize()} - Step {global_step} "
-        f"[{global_step}/{args.num_epochs * len(train_dataloader) // args.accumulation_steps}?], "
+        f"{mode.capitalize()} - Optimizer step {optimizer_step} "
+        f"[{optimizer_step}/{total_steps}], "
         f"Loss: {loss:.4f}, CE: {loss_metrics['ce_loss']:.4f}, "
         f"L1: {loss_metrics['l1_loss']:.4f}, Acc: {accuracy:.4f}, "
         f"L1 tokens: {selected_fraction:.4f}, "
         f"high-conf: {high_conf_fraction:.4f}, overwrite: {overwrite_fraction:.4f}"
     )
 
-    tracker.log(logdict, step=global_step)
+    tracker.log(logdict, step=optimizer_step)
 
 
 def main():
@@ -517,6 +591,7 @@ def main():
     )
 
     args = parse_args()
+    validate_target_snapshot(args)
     if args.resume and args.init_checkpoint:
         raise ValueError("--resume and --init-checkpoint are mutually exclusive")
     if args.init_checkpoint and not os.path.isdir(args.init_checkpoint):
@@ -527,9 +602,8 @@ def main():
     print_with_rank("Initialized distributed")
 
     draft_model_last_checkpoint = None
-    ckpt_info = (0, 0)
     if args.resume and os.path.isdir(args.output_dir):
-        draft_model_last_checkpoint, ckpt_info = get_last_checkpoint(args.output_dir)
+        draft_model_last_checkpoint, _ = get_last_checkpoint(args.output_dir)
         print(f"Last checkpoint detected: {draft_model_last_checkpoint}")
 
     # If resuming, load config from checkpoint to ensure consistency
@@ -555,14 +629,18 @@ def main():
         training_state_path = os.path.join(
             draft_model_last_checkpoint, "training_state.pt"
         )
-        if os.path.exists(training_state_path):
-            resume_state = torch.load(
-                training_state_path, map_location="cpu", weights_only=False
+        if not os.path.exists(training_state_path):
+            raise FileNotFoundError(
+                f"--resume requires optimizer state: {training_state_path}"
             )
-            print(
-                f"Will resume from epoch {resume_state['epoch']}, "
-                f"step {resume_state['global_step']}"
-            )
+        resume_state = torch.load(
+            training_state_path, map_location="cpu", weights_only=False
+        )
+        print(
+            f"Will restore checkpoint epoch {resume_state['epoch']} at "
+            f"optimizer step "
+            f"{resume_state.get('optimizer_step', resume_state['global_step'])}"
+        )
     elif args.init_checkpoint:
         source_config = AutoConfig.from_pretrained(args.init_checkpoint)
         target_config = draft_model.config
@@ -593,7 +671,7 @@ def main():
             f"{args.init_checkpoint}: "
             f"W{getattr(source_config, 'block_size', 'unknown')} -> "
             f"W{getattr(target_config, 'block_size', 'unknown')}; "
-            "optimizer/scheduler/global_step remain fresh"
+            "optimizer/scheduler/step counters remain fresh"
         )
 
     tokenizer = AutoTokenizer.from_pretrained(args.target_model_path)
@@ -610,13 +688,17 @@ def main():
     draft_model.mask_token_id = mask_token_id
     draft_model.config.dflash_config["mask_token_id"] = mask_token_id
     draft_model.config.dflash_config["target_layer_ids"] = draft_model.target_layer_ids
+    if hasattr(args, "target_model_revision"):
+        draft_model.config.dflash_config["target_model_id"] = args.target_model_id
+        draft_model.config.dflash_config["target_revision"] = args.target_model_revision
     print_on_rank0(f"dflash_config: {draft_model.config.dflash_config}")
 
     train_dataloader, eval_dataloader = build_dataloader(args, tokenizer)
 
-    steps_per_epoch = math.ceil(len(train_dataloader) / args.accumulation_steps)
-    total_steps = args.num_epochs * steps_per_epoch
-    print_on_rank0(f"Total training steps: {total_steps}")
+    total_steps = planned_optimizer_steps(
+        len(train_dataloader), args.num_epochs, args.accumulation_steps
+    )
+    print_on_rank0(f"Total optimizer updates: {total_steps}")
     if args.stop_after_step is not None:
         if args.stop_after_step <= 0:
             raise ValueError("--stop-after-step must be positive")
@@ -626,8 +708,8 @@ def main():
                 f"planned total_steps={total_steps}"
             )
         print_on_rank0(
-            f"Training will stop after global step {args.stop_after_step}; "
-            f"scheduler remains planned for {total_steps} steps"
+            f"Training will stop after optimizer update {args.stop_after_step}; "
+            f"scheduler remains planned for {total_steps} updates"
         )
 
     device = get_local_device()
@@ -703,8 +785,10 @@ def main():
     dflash_model = FSDP(dflash_model, **fsdp_kwargs)
     print_with_rank("Initialized FSDP")
 
-    start_epoch = ckpt_info[0]
-    global_step = ckpt_info[1]
+    start_epoch = 0
+    optimizer_step = 0
+    micro_step = 0
+    resume_micro_step_in_epoch = 0
 
     optimizer = BF16Optimizer(
         draft_model,
@@ -716,26 +800,48 @@ def main():
 
     if resume_state is not None:
         optimizer.load_state_dict(resume_state)
-        start_epoch = resume_state["epoch"]
-        global_step = resume_state["global_step"]
+        progress = restore_training_progress(
+            resume_state,
+            len(train_dataloader),
+            args.accumulation_steps,
+        )
+        start_epoch = progress.epoch
+        optimizer_step = progress.optimizer_step
+        micro_step = progress.micro_step
+        resume_micro_step_in_epoch = progress.micro_step_in_epoch
         del resume_state
         print_on_rank0(
             f"Restored optimizer/scheduler state: "
-            f"epoch={start_epoch}, step={global_step}, "
+            f"epoch={start_epoch}, optimizer_step={optimizer_step}, "
+            f"micro_step={micro_step}, "
             f"lr={optimizer.get_learning_rate():.6f}"
         )
-
-    skip_steps = global_step - start_epoch * len(train_dataloader)
+    if optimizer_step > total_steps:
+        raise ValueError(
+            f"restored optimizer_step={optimizer_step} exceeds total={total_steps}"
+        )
+    if args.stop_after_step is not None and args.stop_after_step <= optimizer_step:
+        raise ValueError(
+            "--stop-after-step must exceed the restored optimizer step "
+            f"({optimizer_step})"
+        )
 
     print_on_rank0(f"Initializing tracker (report_to={args.report_to})...")
     tracker = create_tracker(args, args.output_dir)
     print_on_rank0("Tracker initialized successfully.")
 
     last_time = time.time()
-    print_on_rank0(f"Starting training from epoch {start_epoch}, step {global_step}")
+    print_on_rank0(
+        f"Starting training from epoch {start_epoch}, "
+        f"optimizer_step={optimizer_step}, micro_step={micro_step}"
+    )
 
     stop_training = False
     last_epoch = start_epoch
+    last_micro_step_in_epoch = resume_micro_step_in_epoch
+    last_saved_optimizer_step = -1
+    training_performed = False
+    dataloader_length = len(train_dataloader)
     for epoch in range(start_epoch, args.num_epochs):
         last_epoch = epoch
         train_dataloader.sampler.set_epoch(epoch)
@@ -749,9 +855,11 @@ def main():
             progress_bar = train_dataloader
 
         for step_in_epoch, data in enumerate(progress_bar):
-            if epoch == start_epoch and step_in_epoch < skip_steps:
+            if epoch == start_epoch and step_in_epoch < resume_micro_step_in_epoch:
                 continue
-            global_step += 1
+            training_performed = True
+            micro_step += 1
+            last_micro_step_in_epoch = step_in_epoch + 1
 
             input_ids = data["input_ids"].to(device, non_blocking=True)
             attention_mask = data["attention_mask"].to(device, non_blocking=True)
@@ -777,12 +885,23 @@ def main():
                 teacher_last_hidden_states=teacher_last_hidden_states,
             )
 
-            (loss / args.accumulation_steps).backward()
+            accumulation_divisor = accumulation_group_size(
+                step_in_epoch,
+                dataloader_length,
+                args.accumulation_steps,
+            )
+            (loss / accumulation_divisor).backward()
 
-            if global_step % args.accumulation_steps == 0:
+            should_update = optimizer_update_due(
+                step_in_epoch,
+                dataloader_length,
+                args.accumulation_steps,
+            )
+            if should_update:
                 optimizer.step()
+                optimizer_step += 1
 
-            if global_step % args.log_interval == 0:
+            if should_update and optimizer_step % args.log_interval == 0:
                 loss_log = loss.clone()
                 acc_log = accuracy.clone()
                 dist.all_reduce(loss_log)
@@ -802,7 +921,8 @@ def main():
                     loss_log.item(),
                     acc_log.item(),
                     reduced_loss_metrics,
-                    global_step,
+                    optimizer_step,
+                    total_steps,
                     tracker,
                     optimizer,
                     train_dataloader,
@@ -818,29 +938,50 @@ def main():
                         "ce": f"{loss_metrics['ce_loss'].item():.4f}",
                         "l1": f"{loss_metrics['l1_loss'].item():.4f}",
                         "acc": f"{accuracy.item():.4f}",
+                        "optimizer_step": optimizer_step,
                         "iter_time": f"{elapsed:.2f}s",
                     }
                 )
 
-            if global_step % args.save_interval == 0:
+            if should_update and optimizer_step % args.save_interval == 0:
                 save_checkpoint(
-                    args, epoch, global_step, dflash_model, draft_model, optimizer
+                    args,
+                    epoch,
+                    optimizer_step,
+                    micro_step,
+                    last_micro_step_in_epoch,
+                    dflash_model,
+                    draft_model,
+                    optimizer,
                 )
+                last_saved_optimizer_step = optimizer_step
 
-            if args.stop_after_step is not None and global_step >= args.stop_after_step:
-                print_on_rank0(f"Reached requested stop step {args.stop_after_step}")
+            if (
+                should_update
+                and args.stop_after_step is not None
+                and optimizer_step >= args.stop_after_step
+            ):
+                print_on_rank0(
+                    "Reached requested optimizer update " f"{args.stop_after_step}"
+                )
                 stop_training = True
                 break
 
         if stop_training:
             break
+        resume_micro_step_in_epoch = 0
 
-    if not stop_training or global_step % args.save_interval != 0:
+    if training_performed and optimizer_step != last_saved_optimizer_step:
         checkpoint_epoch = last_epoch if stop_training else args.num_epochs
+        checkpoint_micro_step_in_epoch = (
+            last_micro_step_in_epoch if stop_training else 0
+        )
         save_checkpoint(
             args,
             checkpoint_epoch,
-            global_step,
+            optimizer_step,
+            micro_step,
+            checkpoint_micro_step_in_epoch,
             dflash_model,
             draft_model,
             optimizer,
