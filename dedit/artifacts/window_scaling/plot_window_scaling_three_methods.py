@@ -21,27 +21,27 @@ OUTPUT_STEM = HERE / "window_scaling_three_methods"
 SOURCES = {
     "dflash_w16": (
         HERE / "sources/dflash_w16.json",
-        "27eecb6b5808dfd3160395600737ee527de1bcb395cbac9bee179be5dbd6b4dd",
+        "59a09bec5a069ecac15817e629ece09c53d1d6b17c7f349ca6697f81f63d3343",
     ),
     "dflash_w24": (
         HERE / "sources/dflash_w24.json",
-        "16c204bf089adf45d9044e556fc6e0da99f6264439326892e7cf51e80a11e7ae",
+        "528211580fd80ad4e1fec40c576cf087a7db2c0b69f3347e2fcb9f14090fb878",
     ),
     "dflash_w32": (
         HERE / "sources/dflash_w32.json",
-        "00fe35d569c1130c025a9eeaab7d36c348f43bee3da2985ca0af68b805797f2c",
+        "285f3c61f0e641933a2073ee98b17631d1b104c9a4c1cc2f1db9405defc3dce6",
     ),
     "domino_w16": (
         HERE / "sources/domino_w16.json",
-        "135640800eb1cddb4bd96fc424e7c95e9d79c6cd49a171414564d41bc3797260",
+        "05b1f410078d541118c89cd8704d4e7794f12fece30b633a326141e4c5b2e73d",
     ),
     "domino_w24": (
         HERE / "sources/domino_w24.json",
-        "780757417b0b8a77c9cbe1cacba0c59fcc2087983c4c7fbfa8a0d247d045167b",
+        "f8c91292215a8c2abe94044f6602be4895eb0afb0e1e066abfa46aaee2ade187",
     ),
     "domino_w32": (
         HERE / "sources/domino_w32.json",
-        "f0a7afe82911217d8dc10300f01cee0c401dd2e8d7e81a8bf6af6f73af8cadc8",
+        "01621a30c11d2b0cb1326515b2b075d98534909de2b508610f98caa38ba03f3b",
     ),
     "dedit_w16": (
         HERE / "sources/dedit_w16.json",
@@ -49,7 +49,7 @@ SOURCES = {
     ),
     "dedit_w24_w32": (
         HERE / "sources/dedit_w24_w32.json",
-        "aa1dc4d41808bc20242a8ae22cc3735bf0608b224ac71adbad60b4dd9943aa4d",
+        "df6a62a0bf3dc52819c895acd3954276ae3208b4ca693ca50ef5bd1a80cfc44e",
     ),
 }
 
@@ -162,12 +162,7 @@ def load_data() -> dict[str, np.ndarray]:
 def apply_style() -> None:
     plt.rcParams.update(
         {
-            "font.family": [
-                "Arial",
-                "Helvetica",
-                "DejaVu Sans",
-                "sans-serif",
-            ],
+            "font.family": "DejaVu Sans",
             "font.size": 8.2,
             "axes.labelsize": 8.4,
             "axes.linewidth": 1.0,
@@ -275,12 +270,21 @@ def render(
 
     output_stem.parent.mkdir(parents=True, exist_ok=True)
     for suffix in ("pdf", "png"):
+        metadata = None
+        if suffix == "pdf":
+            metadata = {
+                "Title": output_stem.name,
+                "Creator": "DEdit paper figure code",
+                "CreationDate": None,
+                "ModDate": None,
+            }
         figure.savefig(
             output_stem.with_suffix(f".{suffix}"),
             dpi=300,
             bbox_inches="tight",
             pad_inches=0.04,
             facecolor="white",
+            metadata=metadata,
         )
     plt.close(figure)
 

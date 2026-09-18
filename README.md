@@ -19,6 +19,7 @@ training implementation used by the selected paper checkpoints.
 - Fixed-depth P1-P4 evaluation code with CUDA-Graph drafter paths.
 - Small paper-result summaries, source-integrity manifests, and experiment
   lineage metadata.
+- Self-contained plotting code and compact inputs for every paper figure.
 - Release checks that reject model weights, credentials, oversized files, and
   generated logs from the Git repository.
 
@@ -149,6 +150,18 @@ rejects full runs without a passing seven-suite gate. See
 [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) for complete P1-P4
 execution and aggregation. Automated agents should start with
 [`agent_readme.md`](agent_readme.md).
+
+## Reproduce the paper figures
+
+Every figure asset referenced by the paper has public plotting code and a
+compact input under
+[`dedit/artifacts/paper_figures/`](dedit/artifacts/paper_figures/).
+Regenerate all ten assets with:
+
+```bash
+python -m pip install -r dedit/artifacts/paper_figures/requirements.txt
+python dedit/artifacts/paper_figures/render_all.py
+```
 
 ## Checkpoints
 

@@ -14,6 +14,7 @@ that produced the selected DEdit results.
 | Training-design ablation | `dedit/repro/training_ablation/` | matched 5-layer 100K 2x2 factorial |
 | Future-visibility analysis | `dedit/repro/future_visibility/` | fixed-weight causal/bidirectional intervention |
 | Window scaling | `dedit/artifacts/window_scaling/` | matched W16/W24/W32 continuation summaries |
+| Paper figures | `dedit/artifacts/paper_figures/` | compact inputs and plotting code for every paper figure |
 
 Historical bundle identifiers are retained where they help trace a reported
 result. Machine-specific paths, scheduler wrappers, and cluster job metadata

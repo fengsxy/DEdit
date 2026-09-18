@@ -24,6 +24,7 @@ and the evidence boundaries documented in the paper artifacts.
 - Qwen3-4B/8B W16 and W32 configs: `dedit/configs/`
 - P1-P4 evaluators: `dedit/eval/qwen3-4b/` and `dedit/eval/qwen3-8b/`
 - Paper-facing aggregates: `dedit/artifacts/`
+- Paper figure code and compact inputs: `dedit/artifacts/paper_figures/`
 - Training-design and visibility analyses: `dedit/repro/`
 
 ## Checkpoint environment variables
@@ -62,6 +63,7 @@ python -m pytest -q \
   dedit/eval/qwen3-8b/tests
 python dedit/eval/qwen3-4b/verify_setup.py --static-only
 python dedit/eval/qwen3-8b/verify_setup.py --static-only
+python dedit/artifacts/paper_figures/render_all.py
 python -m compileall -q dedit scripts specforge
 ```
 

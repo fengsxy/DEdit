@@ -410,6 +410,11 @@ def main() -> int:
         ROOT / "dedit/eval/qwen3-4b/manifests/full.json",
         ROOT / "dedit/eval/qwen3-8b/manifests/screen.json",
         ROOT / "dedit/eval/qwen3-8b/manifests/full.json",
+        ROOT / "dedit/artifacts/paper_figures/paper_figure_data.json",
+        ROOT / "dedit/artifacts/paper_figures/plot_diagrams.py",
+        ROOT / "dedit/artifacts/paper_figures/plot_results.py",
+        ROOT / "dedit/artifacts/paper_figures/render_all.py",
+        ROOT / "dedit/artifacts/paper_figures/requirements.txt",
         ROOT / "dedit/artifacts/SHA256SUMS",
     ]
     missing = [str(path.relative_to(ROOT)) for path in required if not path.is_file()]

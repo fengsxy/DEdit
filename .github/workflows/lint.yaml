@@ -54,3 +54,23 @@ jobs:
 
       - name: Compile public Python sources
         run: python -m compileall -q dedit scripts specforge
+
+  figures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install figure dependencies
+        run: |
+          python -m pip install \
+            -r dedit/artifacts/paper_figures/requirements.txt
+
+      - name: Regenerate every paper figure
+        run: |
+          python dedit/artifacts/paper_figures/render_all.py \
+            --output-dir /tmp/dedit-paper-figures
