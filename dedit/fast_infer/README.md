@@ -86,6 +86,18 @@ To measure the tightest single-request roofline where target verification is fus
 
 *Scaling note*: On `FastGraphedTarget`, moving from Qwen3-4B to Qwen3-8B does **not** automatically widen DEdit's single-request advantage over symmetric DFlash because both models have 36 layers and the 5-layer drafter widens from `H=2560 → 4096` alongside the target, keeping `D_edit / V ≈ 13%`. Larger relative gains emerge whenever `D_edit / V` is smaller (default unmodified target, deeper 32B/72B targets, multi-GPU TP communication, or moderate multi-batch `B=2..7`).
 
+### 4. Heterogeneous Multi-Batch Scaling (`BatchedFastTarget`, All 28 Prompts, FP8 Full 152K Vocab)
+
+Each batch slot decodes a distinct prompt from the 7 official suites with independent sequence length and acceptance length in steady-state decode:
+
+| Batch `B` | Batched AR (4B) | FastDEdit (4B) | $\tau$ (4B) | 4B Total Throughput | 4B vs AR | Batched AR (8B) | FastDEdit (8B) | $\tau$ (8B) | 8B Total Throughput | 8B vs AR |
+|---:|---:|---|---:|---:|---:|---:|---|---:|---:|---:|
+| **1** | 279.0 | W32 P2 | 6.71 | **1,258.7 tok/s** | **4.51×** | 172.5 | W16 P2 | 6.99 | **870.9 tok/s** | **5.05×** |
+| **2** | 512.7 | W16 P2 | 6.17 | **2,279.6 tok/s** | **4.45×** | 294.0 | W16 P2 | 7.21 | **1,637.3 tok/s** | **5.57×** |
+| **4** | 962.8 | W16 P2 | 6.24 | **4,128.5 tok/s** | **4.29×** | 556.6 | W16 P2 | 7.55 | **3,055.3 tok/s** | **5.49×** |
+| **7** | 1,654.5 | W16 P2 | 6.22 | **5,917.8 tok/s** | **3.58×** | 891.3 | W16 P2 | 7.56 | **4,341.6 tok/s** | **4.87×** |
+| **14** | 3,010.7 | W16 P1 | 5.49 | **7,549.5 tok/s** | **2.51×** | 1,664.2 | W16 P1 | 6.84 | **5,435.9 tok/s** | **3.27×** |
+
 ---
 
 ## Quickstart
