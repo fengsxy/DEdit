@@ -17,6 +17,9 @@ training implementation used by the selected paper checkpoints.
 - W16 and W32 Qwen3-4B/8B drafter configs.
 - Portable launchers for W16 training and weights-only W16-to-W32 continuation.
 - Fixed-depth P1-P4 evaluation code with CUDA-Graph drafter paths.
+- Kernel-optimized full-CUDA-Graph single-batch and heterogeneous multi-batch
+  inference engine in [`dedit/fast_infer/`](dedit/fast_infer/README.md) (no
+  eager-target enqueue-ahead overlap required).
 - Small paper-result summaries, source-integrity manifests, and experiment
   lineage metadata.
 - Self-contained plotting code and compact inputs for every paper figure.
