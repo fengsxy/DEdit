@@ -38,8 +38,8 @@ In production low-latency serving where **both the target verifier and the draft
 [`dedit/fast_infer/`](dedit/fast_infer/README.md) accelerates **only the drafter by default** (keeping the stock unmodified Hugging Face `StandardGraphedTarget` verifier for 100% lossless BF16 verification and zero target-side regressions) via custom Triton & Hopper FP8 kernels:
 - **Fused Triton `qk_norm_rope_scatter` + zero-mask dynamic-length Split-KV GQA FlashDecoding** (`flash_gqa_attn`, no 6144-slot padding, no `repeat_kv`).
 - **Cross-pass Context KV reuse *(iteration-specific)***: `fc(target_hidden)` and context K/V projections run once in Pass 1 and are reused from the static KV cache by Pass 2..K (~8–11% marginal edit savings).
-- **Fused Add+RMSNorm+FP8Quant & SiLU+Mul+FP8Quant** + Hopper CUTLASS FP8 GEMM (`sgl_kernel.fp8_scaled_mm`) + **Split-V parallel Triton argmax** (with optional lossless Qwen3 draft vocab shortlist `V=98,304`).
-- **Single static CUDA Graph (zero bucketing)** compressing 4B marginal edit cost from `2.80 ms → 0.49 ms` (`4.82×` drafter speedup) and flipping `P3/P1` from `-18.0%` to `+13.4%`.
+- **Fused Add+RMSNorm+FP8Quant & SiLU+Mul+FP8Quant** + Hopper CUTLASS FP8 GEMM (`sgl_kernel.fp8_scaled_mm`) + **Split-V parallel Triton argmax** over the full target vocabulary.
+- **Single static CUDA Graph (zero bucketing)** compressing 4B marginal edit cost from `2.80 ms → 0.56 ms` (`4.79×` P3 drafter speedup) and flipping `P3/P1` from `-18.0%` to `+12.5%`.
 
 ### Quickstart (Zero-Retraining Plug-and-Play CLI)
 
@@ -81,7 +81,7 @@ All benchmarks use **identical FP8 + Triton + CUDA Graph optimizations** for bot
 | **FastDEdit W32 P3** *(default standard target)* | 1 | **`590.6 ± 0.7 tok/s`** | **2.79×** |
 | **FastDEdit W32 P2** *(optional `--target-backend fast`)* | 1 | **`1193.7 ± 1.7 tok/s`** | **5.64×** |
 
-See [`dedit/fast_infer/README.md`](dedit/fast_infer/README.md) for the full kernel ablation ladder, `V98K` shortlist results, `FastGraphedTarget` 4B/8B roofline benchmarks, unit tests, and reproduction commands.
+See [`dedit/fast_infer/README.md`](dedit/fast_infer/README.md) for the full kernel ablation ladder, `FastGraphedTarget` 4B/8B roofline benchmarks, unit tests, and reproduction commands.
 
 ## Installation
 

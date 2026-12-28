@@ -10,9 +10,8 @@ Key kernel-level optimizations over baseline GraphedMultiPass:
 4. Fused QK-RMSNorm + RoPE + KV-cache scatter Triton kernels (Pass 1 & Edit).
 5. Fused QKV / Gate+Up projections + fused Add+RMSNorm+FP8Quant &
    SiLU+Mul+FP8Quant Triton kernels (eliminating 16 quant launches/pass in FP8).
-6. Split-V parallel Triton argmax saturating all H100 SMs (with optional
-   lossless draft vocab shortlist, keeping eos_token_id pinned and exact full
-   BF16 target verification).
+6. Split-V parallel Triton argmax saturating all H100 SMs over the full
+   target vocabulary (100% language-agnostic, lossless BF16 target verification).
 7. Single static CUDA Graph covering ALL context widths (1..W) and ALL sequence
    lengths (1..max_len) with zero bucketing and zero host allocations.
 """
@@ -65,8 +64,6 @@ class FastDEditDrafter:
         num_passes: int = 3,
         precision: str = "bf16",
         lm_head_precision: Optional[str] = None,
-        draft_vocab_size: Optional[int] = None,
-        eos_token_id: Optional[int] = None,
         num_kv_splits: int = 16,
         reuse_ctx_kv: bool = True,
     ) -> None:
@@ -102,27 +99,11 @@ class FastDEditDrafter:
         self.dev = dev
         self.dtype = torch.bfloat16
 
-        # Shared embeddings and (optionally frequency-shortlisted) lm_head
+        # Shared embeddings and full-vocabulary lm_head
         self.embed_weight = target_model.model.embed_tokens.weight.detach().contiguous()
         full_lm_w = target_model.lm_head.weight.detach()
-        full_vocab = full_lm_w.shape[0]
-        if draft_vocab_size is not None and draft_vocab_size < full_vocab:
-            v_sz = int(draft_vocab_size)
-            eos_id = int(eos_token_id) if eos_token_id is not None else int(getattr(target_model.config, "eos_token_id", 151645))
-            if eos_id >= v_sz:
-                # Keep [0 .. v_sz - 2] plus eos_id in the last slot (aligned to v_sz!)
-                idx_list = list(range(v_sz - 1)) + [eos_id]
-                self.vocab_map: Optional[torch.Tensor] = torch.tensor(idx_list, dtype=torch.int32, device=dev)
-                lm_w = full_lm_w[self.vocab_map.long()].contiguous()
-            else:
-                self.vocab_map = None
-                lm_w = full_lm_w[:v_sz].contiguous()
-            self.draft_vocab_size = v_sz
-        else:
-            self.vocab_map = None
-            lm_w = full_lm_w
-            self.draft_vocab_size = full_vocab
-        self.lm_head = FastLinear(lm_w, precision=lm_prec)
+        self.vocab_size = int(full_lm_w.shape[0])
+        self.lm_head = FastLinear(full_lm_w, precision=lm_prec)
 
         # Context feature projection & final norm
         self.fc = FastLinear(draft_model.fc.weight, precision=precision)
@@ -257,7 +238,7 @@ class FastDEditDrafter:
         logits = self.lm_head(x_norm[1:])
         return fast_argmax_2d(
             logits, self._arg_val, self._arg_idx, self._preds_buf,
-            vocab_map=self.vocab_map, num_splits=self._arg_splits,
+            num_splits=self._arg_splits,
         )
 
     def _run_pass_layers_fp8(self, block_ids: torch.Tensor, is_pass1: bool, th_q=None, th_s=None) -> torch.Tensor:
@@ -311,7 +292,7 @@ class FastDEditDrafter:
                 logits = self.lm_head(mlp_out[1:])
                 return fast_argmax_2d(
                     logits, self._arg_val, self._arg_idx, self._preds_buf,
-                    vocab_map=self.vocab_map, num_splits=self._arg_splits,
+                    num_splits=self._arg_splits,
                 )
             # Single fused kernel: residual += mlp_out; next_norm (or final_norm) -> FP8!
             fused_add_rmsnorm_fp8_quant(
@@ -322,7 +303,7 @@ class FastDEditDrafter:
         logits = self.lm_head.forward_quantized(self._fp8_h_q[1:], self._fp8_h_s[1:])
         return fast_argmax_2d(
             logits, self._arg_val, self._arg_idx, self._preds_buf,
-            vocab_map=self.vocab_map, num_splits=self._arg_splits,
+            num_splits=self._arg_splits,
         )
 
     def _graph_body(self) -> None:
@@ -448,7 +429,7 @@ class FastDEditDrafter:
         logits = self.lm_head(x_norm[1:])
         preds = fast_argmax_2d(
             logits, self._arg_val, self._arg_idx, self._preds_buf,
-            vocab_map=self.vocab_map, num_splits=self._arg_splits,
+            num_splits=self._arg_splits,
         )
         self.out_block_buf[0, :1].copy_(self.anchor_buf)
         self.out_block_buf[0, 1:].copy_(preds)

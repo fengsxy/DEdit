@@ -262,8 +262,6 @@ class BatchedFastDEditDrafter:
         max_len: int,
         num_passes: int = 3,
         precision: str = "fp8",
-        draft_vocab_size: Optional[int] = None,
-        eos_token_id: Optional[int] = None,
     ) -> None:
         self.B = int(batch_size)
         self.block_size = int(block_size)
@@ -291,22 +289,7 @@ class BatchedFastDEditDrafter:
         self.dtype = torch.bfloat16
 
         self.embed_weight = target_model.model.embed_tokens.weight.detach().contiguous()
-        full_lm_w = target_model.lm_head.weight.detach()
-        full_vocab = full_lm_w.shape[0]
-        if draft_vocab_size is not None and draft_vocab_size < full_vocab:
-            v_sz = int(draft_vocab_size)
-            eos_id = int(eos_token_id) if eos_token_id is not None else int(getattr(target_model.config, "eos_token_id", 151645))
-            if eos_id >= v_sz:
-                idx_list = list(range(v_sz - 1)) + [eos_id]
-                self.vocab_map: Optional[torch.Tensor] = torch.tensor(idx_list, dtype=torch.int32, device=dev)
-                lm_w = full_lm_w[self.vocab_map.long()].contiguous()
-            else:
-                self.vocab_map = None
-                lm_w = full_lm_w[:v_sz].contiguous()
-        else:
-            self.vocab_map = None
-            lm_w = full_lm_w
-        self.lm_head = FastLinear(lm_w, precision=precision)
+        self.lm_head = FastLinear(target_model.lm_head.weight.detach(), precision=precision)
 
         self.fc = FastLinear(draft_model.fc.weight, precision=precision)
         self.hidden_norm_w = draft_model.hidden_norm.weight.detach().contiguous()
@@ -423,7 +406,7 @@ class BatchedFastDEditDrafter:
 
         h_prop = x_norm.index_select(0, self._prop_idx)
         logits = self.lm_head(h_prop)
-        return fast_argmax_2d(logits, self._arg_val, self._arg_idx, self._preds_buf, self.vocab_map, self._arg_splits).view(B, W - 1)
+        return fast_argmax_2d(logits, self._arg_val, self._arg_idx, self._preds_buf, self._arg_splits).view(B, W - 1)
 
     def _run_pass_fp8(self, is_pass1: bool) -> torch.Tensor:
         B, W = self.B, self.block_size
@@ -462,7 +445,7 @@ class BatchedFastDEditDrafter:
         h_q = self._fp8_h_q.index_select(0, self._prop_idx)
         h_s = self._fp8_h_s.index_select(0, self._prop_idx)
         logits = self.lm_head.forward_quantized(h_q, h_s)
-        return fast_argmax_2d(logits, self._arg_val, self._arg_idx, self._preds_buf, self.vocab_map, self._arg_splits).view(B, W - 1)
+        return fast_argmax_2d(logits, self._arg_val, self._arg_idx, self._preds_buf, self._arg_splits).view(B, W - 1)
 
     def _graph_body(self) -> None:
         if self.precision == "fp8":

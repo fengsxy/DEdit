@@ -7,7 +7,6 @@ Supports loading any Hugging Face target + DEdit/DFlash drafter directly:
       --draft liddlefish/Qwen3-4B-DEdit-800K-W32 \
       --num-passes 3 \
       --precision fp8 \
-      --draft-vocab-size 98304 \
       --prompt "Solve 2x + 5 = 17 step by step."
 """
 
@@ -50,7 +49,6 @@ def main() -> None:
     parser.add_argument("--max-len", type=int, default=4096)
     parser.add_argument("--num-passes", type=int, default=3, help="DEdit passes per round (1=proposal only, 2-3=iterative editing)")
     parser.add_argument("--precision", choices=["bf16", "fp8"], default="fp8", help="Drafter precision (target always verifies in exact BF16)")
-    parser.add_argument("--draft-vocab-size", type=int, default=None, help="Optional lossless draft vocab shortlist (e.g. 98304 for Qwen3)")
     parser.add_argument(
         "--target-backend",
         choices=["standard", "fast"],
@@ -87,8 +85,6 @@ def main() -> None:
         max_len=args.max_len,
         num_passes=args.num_passes,
         precision=args.precision,
-        draft_vocab_size=args.draft_vocab_size,
-        eos_token_id=tokenizer.eos_token_id,
     )
 
     text = tokenizer.apply_chat_template(
@@ -110,7 +106,7 @@ def main() -> None:
     print(tokenizer.decode(spec_tokens, skip_special_tokens=True))
     print("\n--- FastDEdit Stats ---")
     print(
-        f"passes={args.num_passes} precision={args.precision} vocab={drafter.draft_vocab_size} | "
+        f"passes={args.num_passes} precision={args.precision} | "
         f"tokens={spec.num_output_tokens} | tau={st.mean(spec.acceptance_lengths):.2f} | "
         f"draft={st.mean(spec.draft_ms):.2f} ms | verify={st.mean(spec.verify_ms):.2f} ms | "
         f"throughput={spec_tps:.1f} tok/s"

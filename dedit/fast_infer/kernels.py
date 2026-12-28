@@ -736,8 +736,6 @@ def _split_argmax_stage2(
     part_val_ptr, # [M, NUM_SPLITS] fp32
     part_idx_ptr, # [M, NUM_SPLITS] int32
     out_ptr,      # [M] int64
-    vocab_map_ptr,
-    HAS_MAP: tl.constexpr,
     NUM_SPLITS: tl.constexpr,
 ):
     row = tl.program_id(0)
@@ -748,8 +746,6 @@ def _split_argmax_stage2(
     max_v = tl.max(vals, axis=0)
     is_max = vals == max_v
     best_i = tl.min(tl.where(is_max, idxs, 2147483647), axis=0)
-    if HAS_MAP:
-        best_i = tl.load(vocab_map_ptr + best_i)
     tl.store(out_ptr + row, best_i.to(tl.int64))
 
 
@@ -758,7 +754,6 @@ def fast_argmax_2d(
     part_val: torch.Tensor,
     part_idx: torch.Tensor,
     out: torch.Tensor,
-    vocab_map: Optional[torch.Tensor] = None,
     num_splits: int = 8,
 ) -> torch.Tensor:
     M, V = logits.shape
@@ -769,8 +764,6 @@ def fast_argmax_2d(
         part_val,
         part_idx,
         out,
-        vocab_map if vocab_map is not None else out,
-        HAS_MAP=vocab_map is not None,
         NUM_SPLITS=num_splits,
         num_warps=1,
     )

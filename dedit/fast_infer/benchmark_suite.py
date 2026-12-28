@@ -6,7 +6,7 @@ Evaluates both:
   (B) FastGraphedTarget (fused BF16 single-graph target, ~3.9 ms verify)
 
 Compares AR, same-discipline optimized DFlash W16, Domino W16, Baseline DEdit W32,
-and FastDEdit W32 (BF16 exact, FP8 full-vocab, FP8 + lossless vocab shortlist),
+and FastDEdit W32 (BF16 exact and FP8 lossless, full vocabulary),
 reporting macro-average tau, per-round Draft/Verify/Round latency, throughput,
 speedup vs AR, speedup vs P1, and exact lossless output parity.
 """
@@ -487,30 +487,27 @@ def main() -> None:
             del fd
             torch.cuda.empty_cache()
 
-        # 5. FastDEdit W32 FP8 (full vocab 152K: P1, P2, P3; plus lossless V=98K: P2, P3)
-        for vsz, tag in [(None, "FP8"), (98304, "FP8+V98K")]:
-            passes = [1, 2, 3] if vsz is None else [2, 3]
-            for npass in passes:
-                fd = FastDEditDrafter(
-                    dedit_w32, target, 32, max_len, num_passes=npass,
-                    precision="fp8", draft_vocab_size=vsz, eos_token_id=tokenizer.eos_token_id,
-                )
-                eval_cell(
-                    f"FastDEdit W32 {tag} P{npass}",
-                    lambda ids, mnt, d=fd: (
-                        lambda r: {
-                            "ids": r.output_ids[0, r.num_input_tokens:].tolist(),
-                            "n_out": r.num_output_tokens,
-                            "tpot": r.time_per_output_token,
-                            "tau": st.mean(r.acceptance_lengths),
-                            "draft_ms": st.mean(r.draft_ms) if r.draft_ms else 0.0,
-                            "verify_ms": st.mean(r.verify_ms) if r.verify_ms else 0.0,
-                        }
-                    )(fast_dedit_generate(d, tg, ids, mnt, stop_ids, record_events=True)),
-                    is_w32=True,
-                )
-                del fd
-                torch.cuda.empty_cache()
+        # 5. FastDEdit W32 FP8 (full vocabulary: P1, P2, P3)
+        for npass in [1, 2, 3]:
+            fd = FastDEditDrafter(
+                dedit_w32, target, 32, max_len, num_passes=npass, precision="fp8",
+            )
+            eval_cell(
+                f"FastDEdit W32 FP8 P{npass}",
+                lambda ids, mnt, d=fd: (
+                    lambda r: {
+                        "ids": r.output_ids[0, r.num_input_tokens:].tolist(),
+                        "n_out": r.num_output_tokens,
+                        "tpot": r.time_per_output_token,
+                        "tau": st.mean(r.acceptance_lengths),
+                        "draft_ms": st.mean(r.draft_ms) if r.draft_ms else 0.0,
+                        "verify_ms": st.mean(r.verify_ms) if r.verify_ms else 0.0,
+                    }
+                )(fast_dedit_generate(d, tg, ids, mnt, stop_ids, record_events=True)),
+                is_w32=True,
+            )
+            del fd
+            torch.cuda.empty_cache()
 
         all_results["settings"][setting_key] = setting_out
         del tg

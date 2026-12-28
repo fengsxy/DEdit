@@ -172,14 +172,12 @@ def test_fused_fp8_quant_and_split_argmax():
     fused_silu_mul_fp8_quant(gu, mq, ms)
     assert ((mq.float() * ms - act_ref.float()).norm() / act_ref.float().norm()).item() < 0.05
 
-    logits = torch.randn(31, 98304, dtype=torch.bfloat16, device=dev)
-    vmap = torch.arange(98304, dtype=torch.int32, device=dev)
-    vmap[-1] = 151645
+    logits = torch.randn(31, 151936, dtype=torch.bfloat16, device=dev)
     pv = torch.empty(31, 8, dtype=torch.float32, device=dev)
     pi = torch.empty(31, 8, dtype=torch.int32, device=dev)
     out = torch.empty(31, dtype=torch.long, device=dev)
-    fast_argmax_2d(logits, pv, pi, out, vmap, 8)
-    ref = vmap[logits.argmax(dim=-1)].long()
+    fast_argmax_2d(logits, pv, pi, out, 8)
+    ref = logits.argmax(dim=-1).long()
     assert torch.equal(out, ref)
 
 

@@ -4,7 +4,7 @@
 Each batch slot b in [0, B) decodes a DIFFERENT prompt from the 7 DEdit suites
 with its own independent sequence length, KV cache, and acceptance length.
 Compares Batched AR (w=1), Batched Fast DFlash W16 (BF16/FP8), and Batched
-FastDEdit W32 (BF16 P1-P3, FP8 P1-P3, FP8+V98K P2-P3) in steady-state active
+FastDEdit W32 (BF16 P1-P3, FP8 P1-P3) in steady-state active
 batching (all B slots active during the timed window).
 """
 
@@ -208,22 +208,19 @@ def main() -> None:
 
         b_res = {"ar": ar, "cells": {}}
         configs = [
-            ("Fast DFlash W16 BF16 P1", dflash_w16, 16, 1, "bf16", None),
-            ("Fast DFlash W16 FP8  P1", dflash_w16, 16, 1, "fp8",  None),
-            ("FastDEdit W32 BF16   P1", dedit_w32,  32, 1, "bf16", None),
-            ("FastDEdit W32 BF16   P2", dedit_w32,  32, 2, "bf16", None),
-            ("FastDEdit W32 BF16   P3", dedit_w32,  32, 3, "bf16", None),
-            ("FastDEdit W32 FP8    P1", dedit_w32,  32, 1, "fp8",  None),
-            ("FastDEdit W32 FP8    P2", dedit_w32,  32, 2, "fp8",  None),
-            ("FastDEdit W32 FP8    P3", dedit_w32,  32, 3, "fp8",  None),
-            ("FastDEdit W32 FP8+V98K P2", dedit_w32, 32, 2, "fp8", 98304),
-            ("FastDEdit W32 FP8+V98K P3", dedit_w32, 32, 3, "fp8", 98304),
+            ("Fast DFlash W16 BF16 P1", dflash_w16, 16, 1, "bf16"),
+            ("Fast DFlash W16 FP8  P1", dflash_w16, 16, 1, "fp8"),
+            ("FastDEdit W32 BF16   P1", dedit_w32,  32, 1, "bf16"),
+            ("FastDEdit W32 BF16   P2", dedit_w32,  32, 2, "bf16"),
+            ("FastDEdit W32 BF16   P3", dedit_w32,  32, 3, "bf16"),
+            ("FastDEdit W32 FP8    P1", dedit_w32,  32, 1, "fp8"),
+            ("FastDEdit W32 FP8    P2", dedit_w32,  32, 2, "fp8"),
+            ("FastDEdit W32 FP8    P3", dedit_w32,  32, 3, "fp8"),
         ]
-        for label, mdl, W, npass, prec, vsz in configs:
+        for label, mdl, W, npass, prec in configs:
             fd = BatchedFastDEditDrafter(
                 mdl, target, batch_size=B, block_size=W, max_len=args.max_len,
-                num_passes=npass, precision=prec, draft_vocab_size=vsz,
-                eos_token_id=tokenizer.eos_token_id,
+                num_passes=npass, precision=prec,
             )
             r = run_batched_spec(fd, tg, b_prompts, args.min_tokens, tokenizer.eos_token_id)
             x_ar = r["total_tok_s"] / ar["total_tok_s"]
