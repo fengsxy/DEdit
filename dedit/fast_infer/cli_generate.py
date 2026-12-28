@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from fast_drafter import FastDEditDrafter  # noqa: E402
-from fast_target import FastGraphedTarget  # noqa: E402
+from fast_target import FastGraphedTarget, StandardGraphedTarget  # noqa: E402
 from generate import ar_generate_fast, fast_dedit_generate  # noqa: E402
 
 
@@ -51,13 +51,19 @@ def main() -> None:
     parser.add_argument("--num-passes", type=int, default=3, help="DEdit passes per round (1=proposal only, 2-3=iterative editing)")
     parser.add_argument("--precision", choices=["bf16", "fp8"], default="fp8", help="Drafter precision (target always verifies in exact BF16)")
     parser.add_argument("--draft-vocab-size", type=int, default=None, help="Optional lossless draft vocab shortlist (e.g. 98304 for Qwen3)")
+    parser.add_argument(
+        "--target-backend",
+        choices=["standard", "fast"],
+        default="standard",
+        help="Target verifier backend: 'standard' (default unmodified HF target + CUDA Graph, drafter-only acceleration) or 'fast' (fused Triton target).",
+    )
     parser.add_argument("--compare-ar", action="store_true", help="Also run target-only AR baseline and verify lossless speedup")
     parser.add_argument("--enable-thinking", action="store_true", help="Enable Qwen3 thinking mode in chat template")
     args = parser.parse_args()
 
     dev = torch.device("cuda:0")
     print(f"Device: {torch.cuda.get_device_name(0)}", flush=True)
-    print(f"Loading target={args.target} and draft={args.draft}...", flush=True)
+    print(f"Loading target={args.target} (backend={args.target_backend}) and draft={args.draft}...", flush=True)
 
     tokenizer = AutoTokenizer.from_pretrained(args.target)
     target = AutoModelForCausalLM.from_pretrained(
@@ -66,7 +72,10 @@ def main() -> None:
     draft = load_draft_model(args.draft, dev)
     block_size = int(draft.block_size)
 
-    verifier = FastGraphedTarget(target, draft.target_layer_ids, max_len=args.max_len)
+    if args.target_backend == "standard":
+        verifier = StandardGraphedTarget(target, draft.target_layer_ids, max_len=args.max_len)
+    else:
+        verifier = FastGraphedTarget(target, draft.target_layer_ids, max_len=args.max_len, fixed_chunk=256)
     verifier.capture(block_size)
     if args.compare_ar:
         verifier.capture(1)

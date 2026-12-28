@@ -68,6 +68,7 @@ class FastDEditDrafter:
         draft_vocab_size: Optional[int] = None,
         eos_token_id: Optional[int] = None,
         num_kv_splits: int = 16,
+        reuse_ctx_kv: bool = True,
     ) -> None:
         if num_passes < 1:
             raise ValueError("num_passes must be >= 1")
@@ -81,6 +82,7 @@ class FastDEditDrafter:
         self.precision = precision
         self.lm_head_precision = lm_prec
         self.num_kv_splits = int(num_kv_splits)
+        self.reuse_ctx_kv = bool(reuse_ctx_kv)
         self.mask_token_id = int(draft_model.mask_token_id)
         self.target_layer_ids = [int(x) for x in draft_model.target_layer_ids]
 
@@ -324,7 +326,7 @@ class FastDEditDrafter:
         )
 
     def _graph_body(self) -> None:
-        # 1. Compute fc(feat) + hidden_norm ONCE for all passes
+        # 1. Compute fc(feat) + hidden_norm ONCE if reuse_ctx_kv=True, else per pass (ablation)
         if self.precision == "fp8":
             th_raw = self.fc(self.feat_buf, self._fp8_fc_q, self._fp8_fc_s)
             fused_rmsnorm_fp8_quant(th_raw, self.hidden_norm_w, self._fp8_th_q, self._fp8_th_s, self.eps)
@@ -333,7 +335,12 @@ class FastDEditDrafter:
             preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=True, th_q=self._fp8_th_q, th_s=self._fp8_th_s)
             for _ in range(1, self.num_passes):
                 self.block_buf[1:].copy_(preds)
-                preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=False)
+                if self.reuse_ctx_kv:
+                    preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=False)
+                else:
+                    th_raw = self.fc(self.feat_buf, self._fp8_fc_q, self._fp8_fc_s)
+                    fused_rmsnorm_fp8_quant(th_raw, self.hidden_norm_w, self._fp8_th_q, self._fp8_th_s, self.eps)
+                    preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=True, th_q=self._fp8_th_q, th_s=self._fp8_th_s)
         else:
             th_raw = self.fc(self.feat_buf)
             sgl_kernel.rmsnorm(th_raw, self.hidden_norm_w, self.eps, out=self._th_norm)
@@ -342,11 +349,17 @@ class FastDEditDrafter:
             preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=True, th_norm=self._th_norm)
             for _ in range(1, self.num_passes):
                 self.block_buf[1:].copy_(preds)
-                preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=False)
+                if self.reuse_ctx_kv:
+                    preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=False)
+                else:
+                    th_raw = self.fc(self.feat_buf)
+                    sgl_kernel.rmsnorm(th_raw, self.hidden_norm_w, self.eps, out=self._th_norm)
+                    preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=True, th_norm=self._th_norm)
 
         self.out_block_buf[0, :1].copy_(self.anchor_buf)
         self.out_block_buf[0, 1:].copy_(preds)
 
+    @torch.inference_mode()
     def _capture_graph(self) -> None:
         self.meta_gpu[0] = 0
         self.meta_gpu[1] = 1

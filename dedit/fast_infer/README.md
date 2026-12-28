@@ -1,96 +1,101 @@
-# FastDEdit: Full-CUDA-Graph Kernel-Optimized DEdit Inference
+# FastDEdit: Drafter-Only Full-CUDA-Graph Kernel Acceleration for DEdit
 
-`dedit/fast_infer/` provides a zero-retraining, **100% lossless** single-CUDA-Graph inference engine for **DEdit** (and DFlash) designed for real low-latency production serving where **both the target verifier and the drafter run under CUDA Graphs** (no reliance on eager-target CPU enqueue-ahead overlap).
+`dedit/fast_infer/` provides a zero-retraining, **100% lossless** single-CUDA-Graph drafter engine (`FastDEditDrafter`) that accelerates **only the DEdit/DFlash drafter** while keeping the **default unmodified Hugging Face target verifier** (`StandardGraphedTarget`, stock HF SDPA + CUDA Graph, BF16 full-vocabulary verification).
 
-## Why Kernel Optimization Matters for DEdit
-
-In the original paper evaluation (drafter CUDA Graph + eager HF target), CPU host enqueue-ahead partially hid the ~3.0 ms/pass drafter latency behind eager target kernel submission. When the target verifier is **also** CUDA-graphed (or served in a production engine), there is no host enqueue-ahead overlap: the unoptimized baseline DEdit drafter takes **9.2 ms** for 3 passes (`3.0 ms/pass`), making P2/P3 **slower** than P1 (`-18%` to `-34%`).
-
-Profiling on H100 NVL showed that >75% of baseline drafter latency was wasted on:
-- Redundant `fc(target_hidden)` + `hidden_norm` + context K/V projections on Pass 2..K;
-- A dead fp32 softmax (`logits1.float().softmax(-1)`) left in the graph;
-- Full 4096/6144-slot additive-masked SDPA with `repeat_kv`;
-- Unfused RMSNorm, residual add, RoPE, KV scatter, SiLU-Mul, and under-utilized `argmax`;
-- 778 MB/pass BF16 `lm_head` + 1.01 GB/pass BF16 drafter layer reads (100% HBM-bandwidth bound at small batch).
-
-## Kernel-Level Optimizations Implemented
-
-All optimizations require **zero retraining** and preserve **exact lossless target verification** (target always verifies in BF16 over the full vocabulary):
-
-1. **Cross-Pass Context KV Cache Reuse**: `fc(target_hidden)`, `hidden_norm`, and context K/V projections run **once** in Pass 1 and are reused from the static KV cache by all editing passes (Pass 2..K).
-2. **Fused Triton `qk_norm_rope_scatter` (Pass 1 & Edit)**: Fuses QK-RMSNorm + NeoX RoPE + direct in-place KV-cache scatter in a single kernel (**4.2 µs/layer** on edit pass).
-3. **Zero-Mask Dynamic-Length Split-KV GQA FlashDecoding (`flash_gqa_attn`)**: Reads exact `kv_len = start + W` directly from a 3-int GPU metadata tensor inside the CUDA Graph (zero padding, zero attention mask, zero `repeat_kv`, **10.1–14.1 µs/layer**).
-4. **Fused Norm / Residual / Activation + Per-Token FP8 Quantization**: Custom Triton `fused_rmsnorm_fp8_quant` (`4.3 µs`), `fused_add_rmsnorm_fp8_quant` (`4.3 µs`), and `fused_silu_mul_fp8_quant` (`8.4 µs`) paired with Hopper CUTLASS FP8 GEMM (`sgl_kernel.fp8_scaled_mm`), eliminating 16 standalone quant launches per pass (48 launches saved per P3 round).
-5. **Split-V Parallel Triton Argmax (`fast_argmax_2d`)**: Saturates all 132 H100 SMs (`9.6 µs` vs PyTorch `18.1–44.4 µs`), with optional **lossless active-vocabulary shortlist** (e.g. `--draft-vocab-size 98304` on Qwen3, pinning `eos_token_id`, covering 99.96% of English/Math/Code tokens with `0.00` $\tau$ drop while target still verifies the full 151,936 vocab).
-6. **Single Static CUDA Graph (Zero Bucketing)**: One captured CUDA Graph covers **all** context widths (`1..W`), **all** sequence lengths (`1..max_len`), and **all** passes (`P1..PK`).
-7. **Heterogeneous Multi-Batch Kernels (`batched_kernels.py`, `batched_engine.py`)**: Each concurrent request slot `b in [0, B)` tracks independent `(old_start, ctx_len, start)` inside one static CUDA Graph.
-
-### Single-Round Drafter Microbenchmark (H100 NVL, Qwen3-4B, W=32)
-
-| Drafter Implementation | P1 | P2 | P3 | Edit Step Cost | Speedup vs Baseline P3 |
-|---|---:|---:|---:|---:|---:|
-| Baseline DEdit (`GraphedMultiPass`, BF16) | 2.566 ms | 5.202 ms | 7.743 ms | 2.589 ms | 1.00× |
-| **FastDEdit BF16** (exact, 152K vocab) | 0.842 ms | 1.617 ms | **2.391 ms** | 0.775 ms | **3.24×** |
-| **FastDEdit FP8** (lossless, 152K vocab) | 0.622 ms | 1.175 ms | **1.730 ms** | 0.554 ms | **4.48×** |
-| **FastDEdit FP8 + V98K** (lossless, 98K draft vocab) | 0.567 ms | 1.079 ms | **1.582 ms** | **0.507 ms** | **4.89×** |
+> **Design Principle**: We intentionally keep the target verifier unmodified by default (`--target-backend standard`) so the drafter acceleration is portable, lossless, and free of target-side regressions. An optional fused Triton target (`FastGraphedTarget`, `--target-backend fast`, deterministic `fixed_chunk=256`) is also included as a supplementary roofline reference.
 
 ---
 
-## Verified H100 NVL End-to-End Benchmarks (Zero Overlap, Full CUDA Graph)
+## Why Drafter Kernel Optimization Matters for DEdit
 
-All measurements below were run on a dedicated idle NVIDIA H100 NVL (95 GB), BF16 target verification, greedy decoding (`temperature=0`), `enable_thinking=False`.
+In the original paper evaluation (graphed drafter + eager HF target), host CPU enqueue-ahead partially hid the ~2.8 ms/pass drafter latency behind eager target kernel submission. When the target verifier is **also** CUDA-graphed (eliminating eager enqueue-ahead overlap), the unoptimized baseline DEdit drafter takes **8.28 ms** for 3 passes (`~2.80 ms/pass`), causing editing passes to **slow down** decoding (`P3/P1 = -18.0%`).
 
-### 1. Seven-Suite Macro Benchmark (28 prompts × up to 1,024 tokens: GSM8K, MATH-500, AIME25, HumanEval, MBPP, LiveCodeBench, MT-Bench)
+By compressing the drafter's marginal edit cost from **`2.80 ms → 0.49 ms` (`4.82×` on Qwen3-4B)**, `FastDEdit` flips iterative editing from negative to solidly positive under full CUDA Graphs with zero retraining and `28/28` (100%) deterministic lossless parity.
 
-#### Setting A: Standard `GraphedTarget` (~9.68 ms verify, 119.3 tok/s AR)
+## Kernel-Level Optimizations Implemented (Drafter-Only, Zero Retraining)
 
-| Method | $\tau$ | Draft | Verify | Round | Throughput | vs AR | vs Same-Backend P1 | W32 Parity |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| AR Baseline (`w=1`) | 1.00 | — | 8.39 ms | 8.39 ms | 119.3 tok/s | 1.00× | — | — |
-| Baseline DEdit W32 P1 | 5.90 | 3.01 ms | 9.69 ms | 12.70 ms | 428.3 tok/s | 3.59× | — | 28/28 |
-| Baseline DEdit W32 P2 | 7.10 | 6.09 ms | 9.68 ms | 15.77 ms | 399.2 tok/s | 3.35× | -6.8% | 28/28 |
-| Baseline DEdit W32 P3 | 7.60 | 9.20 ms | 9.68 ms | 18.88 ms | 351.3 tok/s | 2.95× | -18.0% | 28/28 |
-| Domino W16 (Graphed) P1 | 6.74 | 3.95 ms | 9.52 ms | 13.47 ms | 458.4 tok/s | 3.84× | — | n/a |
-| Fast DFlash W16 BF16 P1 *(same kernel opt)* | 5.98 | 0.85 ms | 9.46 ms | 10.31 ms | 535.0 tok/s | 4.49× | — | n/a |
-| Fast DFlash W16 FP8 P1 *(same kernel opt)* | 5.95 | 0.64 ms | 9.46 ms | 10.10 ms | 544.0 tok/s | 4.56× | — | n/a |
-| **FastDEdit W32 BF16 P1** | 5.90 | 0.87 ms | 9.68 ms | 10.55 ms | 512.9 tok/s | 4.30× | — | **28/28** |
-| **FastDEdit W32 BF16 P2** | 7.14 | 1.62 ms | 9.69 ms | 11.31 ms | **556.2 tok/s** | **4.66×** | **+8.4%** | **28/28** |
-| **FastDEdit W32 BF16 P3** | **7.62** | 2.37 ms | 9.69 ms | 12.06 ms | 548.7 tok/s | 4.60× | +7.0% | **28/28** |
-| **FastDEdit W32 FP8 P1** | 5.89 | 0.66 ms | 9.68 ms | 10.34 ms | 521.2 tok/s | 4.37× | — | **28/28** |
-| **FastDEdit W32 FP8 P2** | 7.10 | 1.21 ms | 9.68 ms | 10.89 ms | 570.5 tok/s | 4.78× | +9.5% | **28/28** |
-| **FastDEdit W32 FP8 P3** | 7.56 | 1.76 ms | 9.69 ms | 11.45 ms | **573.7 tok/s** | **4.81×** | **+10.1%** | **28/28** |
-| **FastDEdit W32 FP8+V98K P2** | 7.10 | 1.11 ms | 9.68 ms | 10.79 ms | 575.5 tok/s | 4.83× | +10.4% | **28/28** |
-| **FastDEdit W32 FP8+V98K P3** | **7.56** | **1.61 ms** | 9.68 ms | 11.30 ms | **581.1 tok/s** | **4.87×** | **+11.5%** | **28/28** |
+1. **Fused Triton `qk_norm_rope_scatter` (Pass 1 & Edit)**: Fuses QK-RMSNorm + NeoX RoPE + direct in-place KV-cache scatter (`4.2 µs/layer` on edit passes).
+2. **Zero-Mask Dynamic-Length Split-KV GQA FlashDecoding (`flash_gqa_attn`)**: Reads exact `kv_len = start + W` from a 3-int GPU metadata tensor inside the CUDA Graph (zero 6144-slot padding, zero attention mask, zero `repeat_kv`; supports deterministic `fixed_chunk=256`).
+3. **Cross-Pass Context KV Cache Reuse *(iteration-specific)***: `fc(target_hidden)`, `hidden_norm`, and context K/V projections run **once** in Pass 1 and are reused directly from the static KV cache by Pass 2..K (~8–11% marginal edit savings).
+4. **Fused Norm / Residual / Activation + Per-Token FP8 Quantization**: Custom Triton `fused_rmsnorm_fp8_quant`, `fused_add_rmsnorm_fp8_quant`, and `fused_silu_mul_fp8_quant` paired with Hopper CUTLASS FP8 GEMM (`sgl_kernel.fp8_scaled_mm`), eliminating 16 standalone quant launches per pass.
+5. **Split-V Parallel Triton Argmax (`fast_argmax_2d`) + Optional Lossless Vocab Shortlist**: Saturates all H100 SMs, with optional Qwen3 draft vocab shortlist (`--draft-vocab-size 98304`, pinning `eos_token_id`) while the target verifier always checks the full 151,936 vocabulary in BF16.
+6. **Single Static CUDA Graph (Zero Bucketing)**: One captured CUDA Graph covers all context widths (`1..W`), all sequence lengths (`1..max_len`), and all editing passes (`P1..PK`).
+7. **Heterogeneous Multi-Batch Kernels (`batched_kernels.py`, `batched_engine.py`)**: Per-slot `[old_start, ctx_len, start]` GPU metadata inside a single static CUDA Graph.
 
-#### Setting B: Production-Roofline `FastGraphedTarget` (~4.1 ms verify, 245.2 tok/s AR)
+---
 
-| Method | $\tau$ | Draft | Verify | Round | Throughput | vs AR | vs Same-Backend P1 |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| AR Baseline (`w=1`) | 1.00 | — | 4.08 ms | 4.08 ms | 245.2 tok/s | 1.00× | — |
-| Baseline DEdit W32 P1 | 5.90 | 3.06 ms | 3.92 ms | 6.97 ms | 783.2 tok/s | 3.19× | — |
-| Baseline DEdit W32 P3 | 7.63 | 9.10 ms | 3.88 ms | 12.98 ms | 515.6 tok/s | 2.10× | -34.2% |
-| Domino W16 (Graphed) P1 | 6.67 | 3.96 ms | 3.77 ms | 7.72 ms | 793.5 tok/s | 3.24× | — |
-| Fast DFlash W16 BF16 P1 *(same kernel opt)* | 5.99 | 0.90 ms | 4.08 ms | 4.98 ms | 1,097.1 tok/s | 4.47× | — |
-| Fast DFlash W16 FP8 P1 *(same kernel opt)* | 5.99 | 0.74 ms | 4.12 ms | 4.85 ms | 1,128.0 tok/s | 4.60× | — |
-| **FastDEdit W32 FP8 P1** | 5.90 | 0.77 ms | 4.35 ms | 5.12 ms | 1,054.6 tok/s | 4.30× | — |
-| **FastDEdit W32 FP8 P2** | 7.18 | 1.37 ms | 4.26 ms | 5.63 ms | 1,114.4 tok/s | 4.54× | **+5.7%** |
-| **FastDEdit W32 FP8+V98K P2** | **7.18** | **1.28 ms** | 4.20 ms | 5.48 ms | **1,143.9 tok/s** | **4.66×** | **+8.5%** |
+## Verified H100 NVL Benchmarks (Strictly Symmetric, Zero Overlap, Full CUDA Graph)
 
-### 2. Heterogeneous Multi-Batch Scaling (`B = 1..16`) vs SGLang 0.5.9 & Fast DFlash
+All measurements were run on NVIDIA H100 NVL (95 GB), greedy decoding (`temperature=0`, `enable_thinking=False`), across all **7 official suites** (28 prompts × up to 512 tokens: GSM8K, MATH-500, AIME25, HumanEval, MBPP, LiveCodeBench, MT-Bench). **DFlash and DEdit receive identical CUDA Graph, Triton kernel, FP8, and vocabulary optimizations in every comparison.**
 
-Each batch slot decodes a distinct prompt with independent sequence length and acceptance length on `BatchedFastTarget` (BF16).
+### 1. Kernel Optimization Ablation Ladder (Qwen3-4B, W=32)
 
-| Batch `B` | SGLang 0.5.9 (FA3+CG) | `BatchedFastTarget` AR | Fast DFlash W16 FP8 | **FastDEdit Optimal (Config)** | vs AR | vs SGLang | vs Fast DFlash |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| **1** | 242.4 tok/s | 280.4 tok/s | 2,013.8 tok/s | **2,697.9 tok/s** *(W32 FP8+V98K P3)* | **9.62×** | **11.1×** | **+34.0%** |
-| **2** | 346.0 tok/s | 559.6 tok/s | 3,162.5 tok/s | **3,997.4 tok/s** *(W32 FP8+V98K P3)* | **7.14×** | **11.6×** | **+26.4%** |
-| **4** | 931.3 tok/s | 1,099.5 tok/s | 5,535.7 tok/s | **6,241.8 tok/s** *(W32 FP8+V98K P2)* | **5.68×** | **6.70×** | **+12.8%** |
-| **8** | 1,496.8 tok/s | 2,152.5 tok/s | 9,316.9 tok/s | **9,504.1 tok/s** *(W16 FP8+V98K P2)* | **4.40×** | **6.35×** | **+2.0%** |
-| **16** | 3,582.4 tok/s | 4,141.9 tok/s | 12,200.2 tok/s | **12,851.6 tok/s** *(W16 FP8+V98K P2)* | **3.10×** | **3.59×** | **+5.3%** |
+Separates **generic drafter acceleration** (which also applies to DFlash `P1`) from **iteration-specific reuse** (`Cross-Pass KV Reuse`) on `StandardGraphedTarget` (`V ≈ 9.51 ms`):
 
-**Deployment Guideline**:
-- **Low–Medium Concurrency (`B = 1..4`)**: Use **DEdit W32** (`P3` for `B=1..2` or larger targets; `P2` for `B=4` or ultra-fast 4B target).
-- **High Concurrency (`B >= 8`)**: Switch to **DEdit W16 P2** so `B × W` stays below the target compute ridge point while retaining iterative editing gains.
+| Optimization Stage | Isolated P1 | Marginal Edit (`P2-P1`) | Isolated P3 | Speedup vs Orig P3 | End-to-End `P3 / P1` |
+|---|---:|---:|---:|---:|---:|
+| 0. Original Baseline (`GraphedMultiPass`, BF16) | 2.751 ms | 2.802 ms | 8.280 ms | 1.00× | **-18.0%** |
+| 1. + Remove Dead fp32 Softmax | 2.750 ms | 2.727 ms | 8.206 ms | 1.01× | -18.2% |
+| 2. + Fused Kernels & Dynamic GQA *(generic)* | 0.856 ms | 0.903 ms | 2.621 ms | 3.16× | **+9.5%** *(sign flip)* |
+| 3. + Cross-Pass Context KV Reuse *(iteration-specific)* | 0.894 ms | 0.803 ms | 2.514 ms | 3.29× | **+10.5%** *(+1.0 pp)* |
+| 4. + Hopper FP8 + Fused Quant *(generic)* | 0.617 ms | 0.562 ms | 1.730 ms | 4.79× | **+12.5%** |
+| 5. + Lossless Draft Vocab Shortlist `V98K` *(generic)* | **0.571 ms** | **0.494 ms** | **1.594 ms** | **5.19×** | **+13.4%** |
+
+*Takeaway*: Generic kernel fusion + FP8 + `V98K` provide ~90% of the drafter speedup, while `Cross-Pass KV Reuse` contributes ~10% marginal edit savings (~1 pp end-to-end). Because multi-pass editing runs $P$ drafter passes per verification, reducing per-pass drafter cost gives $P\times$ leverage to DEdit over 1-pass DFlash.
+
+---
+
+### 2. Primary Benchmark: Default Unmodified Target (`StandardGraphedTarget`)
+
+#### Qwen3-4B (28 prompts × 512 tokens, 5 repeats, 95% CI, `AR = 117.2 ± 0.2 E2E / 118.3 ± 0.0 Dec tok/s`)
+
+| Symmetric Tier | Method | $\tau$ | E2E tok/s (95% CI) | Decode tok/s (95% CI) | vs Symmetric DFlash W16 (Dec) | Same-W Parity |
+|---|---|---:|---:|---:|---:|:---:|
+| `FP8_152K` | Fast DFlash W16 P1 | 5.87 | `542.6 ± 0.1` | `564.6 ± 0.1` | `+0.0%` | 28/28 |
+| `FP8_152K` | **FastDEdit W16 P2** *(matched W & budget)* | 6.54 | `573.0 ± 0.1` | `597.7 ± 0.0` | **`+5.9%`** | 28/28 |
+| `FP8_152K` | FastDEdit W32 P1 | 5.83 | `529.8 ± 0.1` | `550.8 ± 0.1` | `-2.4%` | 28/28 |
+| `FP8_152K` | **FastDEdit W32 P2*** | 6.95 | `584.7 ± 0.3` | `610.4 ± 0.1` | **`+8.1%`** (+10.8% vs P1) | 28/28 |
+| `FP8_152K` | **FastDEdit W32 P3*** | 7.48 | `590.6 ± 0.7` | `616.9 ± 0.1` | **`+9.3%`** (+12.0% vs P1) | 28/28 |
+| `FP8_V98K` | Fast DFlash W16 P1 | 5.87 | `545.7 ± 0.1` | `568.0 ± 0.1` | `+0.0%` | 28/28 |
+| `FP8_V98K` | **FastDEdit W16 P2** *(matched W & budget)* | 6.54 | `578.7 ± 0.1` | `603.8 ± 0.1` | **`+6.3%`** | 28/28 |
+| `FP8_V98K` | **FastDEdit W32 P2*** | 6.94 | `589.1 ± 0.1` | `615.0 ± 0.0` | **`+8.3%`** | 28/28 |
+| `FP8_V98K` | **FastDEdit W32 P3*** | **7.47** | **`597.1 ± 0.7`** | **`624.1 ± 0.2`** | **`+9.9%`** (**5.28× AR**) | 28/28 |
+
+#### Qwen3-8B (28 prompts × 512 tokens, `AR = 98.0 tok/s`, `Verify = 11.68 ms` stable across all rows)
+
+| Symmetric Tier | Method | $\tau$ | Draft | Verify | E2E tok/s | Macro-Suite Dec tok/s | vs Symmetric DFlash W16 (E2E / Dec) | Same-W Parity |
+|---|---|---:|---:|---:|---:|---:|---:|:---:|
+| `BF16_152K` | Fast DFlash 8B W16 P1 | 5.97 | 1.29 ms | 11.68 ms | 427.2 | 425.7 | `+0.0% / +0.0%` | 28/28 |
+| `BF16_152K` | **FastDEdit 8B W16 P2** | 6.76 | 2.43 ms | 11.68 ms | 435.6 | 445.4 | **`+2.0% / +4.6%`** | 28/28 |
+| `BF16_152K` | **FastDEdit 8B W32 P2*** | 7.28 | 2.48 ms | 11.71 ms | 465.2 | 475.2 | **`+8.9% / +11.6%`** | 28/28 |
+| `FP8_152K` | Fast DFlash 8B W16 P1 | 5.89 | 0.88 ms | 11.68 ms | 436.9 | 434.2 | `+0.0% / +0.0%` | 28/28 |
+| `FP8_152K` | **FastDEdit 8B W16 P2** | 6.81 | 1.65 ms | 11.68 ms | 462.7 | 481.4 | **`+5.9% / +10.9%`** | 28/28 |
+| `FP8_152K` | **FastDEdit 8B W32 P2*** | 7.15 | 1.67 ms | 11.72 ms | 489.0 | 487.9 | **`+11.9% / +12.4%`** | 28/28 |
+| `FP8_V98K` | Fast DFlash 8B W16 P1 | 5.89 | 0.81 ms | 11.68 ms | 439.5 | 436.8 | `+0.0% / +0.0%` | 28/28 |
+| `FP8_V98K` | **FastDEdit 8B W16 P2** | 6.81 | 1.49 ms | 11.68 ms | 467.9 | 486.7 | **`+6.5% / +11.4%`** | 28/28 |
+| `FP8_V98K` | **FastDEdit 8B W32 P3*** | **7.59** | **2.19 ms** | 11.71 ms | **`497.0`** | **`494.0`** | **`+13.1% / +13.1%`** (**5.04× AR**) | 28/28 |
+
+*\*No equal-budget DFlash-W32 checkpoint exists; W16 rows are strictly window- and budget-matched, while W32 rows compare best system configurations.*
+
+---
+
+### 3. Supplementary Roofline Reference: Optional `FastGraphedTarget (fixed_chunk=256)` & SGLang 0.5.9
+
+To measure the tightest single-request roofline where target verification is fused to `4.05 ms` (4B) / `6.34 ms` (8B), we ran thermal-guarded interleaved repeats on the exact same 28 prompts (EOS enabled; deterministic `fixed_chunk=256` yields **`28/28` (100%)** same-width parity on every row):
+
+- **SGLang 0.5.9 unified E2E baseline** (Qwen3-4B, same 28 prompts, EOS enabled, 5 repeats):
+  `B=1`: **`211.6 ± 18.3`** | `B=2`: **`369.6 ± 15.7`** | `B=4`: **`464.5 ± 14.7`** | `B=8`: **`1226.4 ± 53.5`** | `B=16`: **`2420.1 ± 23.7 tok/s`**
+
+| Model (Target Verify) | Symmetric Tier | DFlash W16 P1 (E2E / Dec) | DEdit W16 P2 (E2E / Dec) | DEdit W32 P2* (E2E / Dec) | W16 P2 vs DFlash | W32 P2* vs DFlash | Parity |
+|---|---|---:|---:|---:|---:|---:|:---:|
+| **Qwen3-4B** (`4.05 ms`, 5 repeats) | `BF16_152K` | `1101.8 / 1156.7` | `1089.8 / 1141.2` | — | `-1.3%` | — | 28/28 |
+| **Qwen3-4B** (`4.05 ms`, 5 repeats) | `FP8_152K` | `1158.7 / 1216.1` | `1163.1 / 1221.0` | `1193.7 / 1255.2` | **`+0.4%`** | **`+3.2%`** | 28/28 |
+| **Qwen3-4B** (`4.05 ms`, 5 repeats) | `FP8_V98K` | `1166.8 / 1225.5` | **`1186.9 / 1247.1`** | **`1213.7 / 1277.6`** *(5.74× SGLang B=1)* | **`+1.8%`** | **`+4.3%`** | 28/28 |
+| **Qwen3-8B** (`6.34 ms`, 3 repeats) | `BF16_152K` | `720.7 / 750.0` | `695.5 / 721.8` | `706.0 / 733.2` | `-3.8%` | `-2.2%` | 28/28 |
+| **Qwen3-8B** (`6.34 ms`, 3 repeats) | `FP8_152K` | `765.0 / 795.6` | `757.4 / 787.3` | `769.4 / 800.5` | `-1.0%` | **`+0.6%`** | 28/28 |
+| **Qwen3-8B** (`6.34 ms`, 3 repeats) | `FP8_V98K` | `773.7 / 804.9` | `774.3 / 805.5` | **`784.1 / 816.2`** | **`+0.1%`** *(tie)* | **`+1.4%`** | 28/28 |
+
+*Scaling note*: On `FastGraphedTarget`, moving from Qwen3-4B to Qwen3-8B does **not** automatically widen DEdit's single-request advantage over symmetric DFlash because both models have 36 layers and the 5-layer drafter widens from `H=2560 → 4096` alongside the target, keeping `D_edit / V ≈ 11.8%`. Larger relative gains emerge when `D_edit / V` drops (deeper targets, TP communication overhead, or moderate multi-batch `B=2..7` where widening `W=16 → 32` hits the target compute roofline while `DEdit W16 P2` improves $\tau$ without expanding `B × W`).
 
 ---
 
@@ -100,7 +105,7 @@ Each batch slot decodes a distinct prompt with independent sequence length and a
 - NVIDIA Hopper/Ada GPU (H100/H200 recommended for native FP8 Tensor Cores; BF16 mode works on Ampere+)
 - PyTorch >= 2.8, Triton >= 3.3, Transformers >= 4.57, `sgl-kernel`
 
-### Plug-and-Play CLI (Hugging Face Checkpoints)
+### Plug-and-Play CLI (Default Unmodified Target + FastDEdit Drafter)
 
 ```bash
 python dedit/fast_infer/cli_generate.py \
@@ -113,7 +118,9 @@ python dedit/fast_infer/cli_generate.py \
   --prompt "Solve 2x + 5 = 17 step by step."
 ```
 
-Use `--precision bf16` and omit `--draft-vocab-size` for pure exact BF16 full-vocabulary drafting.
+- By default `--target-backend standard` keeps the **unmodified Hugging Face target** (`StandardGraphedTarget`) and accelerates only the drafter.
+- Pass `--precision bf16` (and omit `--draft-vocab-size`) for exact full-vocabulary BF16 drafting.
+- Pass `--target-backend fast` to optionally enable the fused Triton `FastGraphedTarget (fixed_chunk=256)`.
 
 ### Unit Tests
 
@@ -123,11 +130,11 @@ pytest -q dedit/fast_infer/test_fast_infer.py
 
 ### Files
 
-- `kernels.py`: Single-batch fused Triton kernels (`qk_norm_rope_scatter_*`, `flash_gqa_attn`, `fused_*_fp8_quant`, `fast_argmax_2d`, `FastLinear`).
-- `fast_drafter.py`: Single-CUDA-Graph `FastDEditDrafter` (BF16 / FP8 / optional lossless draft vocab shortlist).
-- `fast_target.py`: Single-CUDA-Graph BF16 `FastGraphedTarget`.
+- `kernels.py`: Single-batch fused Triton kernels (`qk_norm_rope_scatter_*`, `flash_gqa_attn` with optional deterministic `fixed_chunk`, `fused_*_fp8_quant`, `fast_argmax_2d`, `FastLinear`).
+- `fast_drafter.py`: Single-CUDA-Graph `FastDEditDrafter` (BF16 / FP8 / optional lossless draft vocab shortlist / `reuse_ctx_kv` ablation flag).
+- `fast_target.py`: Default unmodified Hugging Face `StandardGraphedTarget` and optional fused BF16 `FastGraphedTarget (fixed_chunk=256)`.
 - `generate.py`: Low-overhead `fast_dedit_generate` and `ar_generate_fast` decoding loops.
-- `batched_kernels.py` & `batched_engine.py`: Heterogeneous multi-batch (`B >= 1`) single-CUDA-Graph kernels, verifier, and drafter.
-- `cli_generate.py`: Plug-and-play Hugging Face CLI.
-- `benchmark_suite.py`, `bench_multibatch.py`, `bench_sglang.py`: Reproducible benchmark runners.
+- `batched_kernels.py` & `batched_engine.py`: Experimental heterogeneous multi-batch (`B >= 1`) single-CUDA-Graph kernels, verifier, and drafter.
+- `cli_generate.py`: Plug-and-play Hugging Face CLI (defaults to `--target-backend standard`).
+- `benchmark_suite.py`, `bench_multibatch.py`, `bench_sglang.py`: Reproducible benchmark scripts.
 - `test_fast_infer.py`: Pytest unit tests for all fused kernels.

@@ -373,6 +373,7 @@ def _gqa_split_kv_stage1(
     BLOCK_N: tl.constexpr,
     NUM_SPLITS: tl.constexpr,
     IS_CAUSAL: tl.constexpr,
+    FIXED_CHUNK: tl.constexpr,
 ):
     h_kv = tl.program_id(0)
     m_tile = tl.program_id(1)
@@ -381,8 +382,11 @@ def _gqa_split_kv_stage1(
     start = tl.load(meta_ptr + 2)
     kv_len = start + W
 
-    chunk = tl.cdiv(kv_len, NUM_SPLITS)
-    chunk = tl.cdiv(chunk, BLOCK_N) * BLOCK_N
+    if FIXED_CHUNK > 0:
+        chunk = FIXED_CHUNK
+    else:
+        chunk = tl.cdiv(kv_len, NUM_SPLITS)
+        chunk = tl.cdiv(chunk, BLOCK_N) * BLOCK_N
     split_start = split_id * chunk
     split_end = tl.minimum(kv_len, split_start + chunk)
 
@@ -501,6 +505,7 @@ def flash_gqa_attn(
     out: torch.Tensor,
     is_causal: bool = False,
     num_splits: int = 16,
+    fixed_chunk: int = 0,
 ) -> torch.Tensor:
     W, HQ, D = q.shape
     HKV = k_cache.shape[1]
@@ -529,6 +534,7 @@ def flash_gqa_attn(
         BLOCK_N=BLOCK_N,
         NUM_SPLITS=num_splits,
         IS_CAUSAL=is_causal,
+        FIXED_CHUNK=fixed_chunk,
         num_warps=4,
         num_stages=2,
     )

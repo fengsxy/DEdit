@@ -31,15 +31,15 @@ training corpora, and model weights are intentionally not stored in Git.
 The separate 27B/agentic project is released in
 [`fengsxy/AgenticSepc`](https://github.com/fengsxy/AgenticSepc).
 
-## Fast Full-CUDA-Graph Inference (`dedit/fast_infer/`)
+## Fast Full-CUDA-Graph Drafter (`dedit/fast_infer/`)
 
-In production low-latency serving where **both the target verifier and the drafter execute under CUDA Graphs** (zero eager-target CPU enqueue-ahead overlap), an unoptimized multi-pass drafter exposes ~3.0 ms per pass (`9.2 ms` for P3), causing editing passes to slow down decoding (`-18%` to `-34%` vs P1).
+In production low-latency serving where **both the target verifier and the drafter execute under CUDA Graphs** (zero eager-target CPU enqueue-ahead overlap), an unoptimized multi-pass drafter exposes ~2.8 ms per pass (`8.28 ms` for P3), causing editing passes to slow down decoding (`P3/P1 = -18.0%`).
 
-[`dedit/fast_infer/`](dedit/fast_infer/README.md) solves this with **zero retraining** and **100% lossless BF16 target verification** via custom Triton & Hopper FP8 kernels:
-- **Cross-pass Context KV reuse**: `fc(target_hidden)` and context K/V projections run once in Pass 1 and are reused from the static KV cache by Pass 2..K.
-- **Fused Triton `qk_norm_rope_scatter` (Pass 1 & Edit)** (`4.2 µs/layer`) + **zero-mask dynamic-length Split-KV GQA FlashDecoding** (`10.1–14.1 µs/layer`, no 6144-slot padding, no `repeat_kv`).
+[`dedit/fast_infer/`](dedit/fast_infer/README.md) accelerates **only the drafter by default** (keeping the stock unmodified Hugging Face `StandardGraphedTarget` verifier for 100% lossless BF16 verification and zero target-side regressions) via custom Triton & Hopper FP8 kernels:
+- **Fused Triton `qk_norm_rope_scatter` + zero-mask dynamic-length Split-KV GQA FlashDecoding** (`flash_gqa_attn`, no 6144-slot padding, no `repeat_kv`).
+- **Cross-pass Context KV reuse *(iteration-specific)***: `fc(target_hidden)` and context K/V projections run once in Pass 1 and are reused from the static KV cache by Pass 2..K (~8–11% marginal edit savings).
 - **Fused Add+RMSNorm+FP8Quant & SiLU+Mul+FP8Quant** + Hopper CUTLASS FP8 GEMM (`sgl_kernel.fp8_scaled_mm`) + **Split-V parallel Triton argmax** (with optional lossless Qwen3 draft vocab shortlist `V=98,304`).
-- **Single static CUDA Graph** covering all context widths (`1..W`), all sequence lengths, and both single-batch and heterogeneous multi-batch (`B = 1..16`).
+- **Single static CUDA Graph (zero bucketing)** compressing 4B marginal edit cost from `2.80 ms → 0.49 ms` (`4.82×` drafter speedup) and flipping `P3/P1` from `-18.0%` to `+13.4%`.
 
 ### Quickstart (Zero-Retraining Plug-and-Play CLI)
 
@@ -54,46 +54,36 @@ python dedit/fast_infer/cli_generate.py \
   --prompt "Solve 2x + 5 = 17 step by step."
 ```
 
-### Measured H100 NVL Performance (Qwen3-4B, Full CUDA Graph, Zero Overlap)
+### Measured H100 NVL Performance (Strictly Symmetric Optimization, Full CUDA Graph)
 
-#### 1. Seven-Suite Macro Benchmark (28 prompts × 1,024 tokens: GSM8K, MATH-500, AIME25, HumanEval, MBPP, LiveCodeBench, MT-Bench)
+All rows below give **DFlash and DEdit identical CUDA Graph, Triton kernel, FP8, and vocabulary optimizations** across all 7 official suites (28 prompts × 512 tokens, greedy decoding, `28/28` exact same-width parity).
 
-**Standard `GraphedTarget` (~9.68 ms verify, 119.3 tok/s AR, 28/28 exact W32 lossless parity):**
+#### 1. Default Unmodified Target (`StandardGraphedTarget` — Drafter-Only Acceleration)
 
-| Method | $\tau$ | Draft | Verify | Round | Throughput | vs AR | vs Domino W16 | vs Fast DFlash W16 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| AR Baseline (`w=1`) | 1.00 | — | 8.39 ms | 8.39 ms | 119.3 tok/s | 1.00× | — | — |
-| Baseline DEdit W32 P1 (unoptimized) | 5.90 | 3.01 ms | 9.69 ms | 12.70 ms | 428.3 tok/s | 3.59× | -6.6% | -21.3% |
-| Baseline DEdit W32 P3 (unoptimized) | 7.60 | 9.20 ms | 9.68 ms | 18.88 ms | 351.3 tok/s | 2.95× | -23.4% | -35.4% |
-| Domino W16 (Graphed) P1 | 6.74 | 3.95 ms | 9.52 ms | 13.47 ms | 458.4 tok/s | 3.84× | — | -15.7% |
-| Fast DFlash W16 BF16 P1 *(same kernel opt)* | 5.98 | 0.85 ms | 9.46 ms | 10.31 ms | 535.0 tok/s | 4.49× | +16.7% | -1.7% |
-| Fast DFlash W16 FP8 P1 *(same kernel opt)* | 5.95 | 0.64 ms | 9.46 ms | 10.10 ms | 544.0 tok/s | 4.56× | +18.7% | — |
-| **FastDEdit W32 BF16 P2** *(exact BF16)* | 7.14 | 1.62 ms | 9.69 ms | 11.31 ms | **556.2 tok/s** | **4.66×** | **+21.3%** | **+2.2%** |
-| **FastDEdit W32 FP8 P3** *(full 152K vocab)* | 7.56 | 1.76 ms | 9.69 ms | 11.45 ms | **573.7 tok/s** | **4.81×** | **+25.2%** | **+5.5%** |
-| **FastDEdit W32 FP8+V98K P3** *(lossless)* | **7.56** | **1.61 ms** | 9.68 ms | 11.30 ms | **581.1 tok/s** | **4.87×** | **+26.8%** | **+6.8%** |
+| Model (AR Baseline) | Symmetric Tier | Method | $\tau$ | E2E tok/s | Decode tok/s | vs Symmetric DFlash W16 | Parity |
+|---|---|---|---:|---:|---:|---:|:---:|
+| **Qwen3-4B** (`118.3 tok/s`, 5 repeats) | `FP8_152K` | Fast DFlash W16 P1 | 5.87 | `542.6 ± 0.1` | `564.6 ± 0.1` | `+0.0%` | 28/28 |
+| **Qwen3-4B** (`118.3 tok/s`, 5 repeats) | `FP8_152K` | **FastDEdit W16 P2** *(matched W)* | 6.54 | `573.0 ± 0.1` | `597.7 ± 0.0` | **`+5.9%`** | 28/28 |
+| **Qwen3-4B** (`118.3 tok/s`, 5 repeats) | `FP8_152K` | **FastDEdit W32 P3*** | 7.48 | `590.6 ± 0.7` | `616.9 ± 0.1` | **`+9.3%`** | 28/28 |
+| **Qwen3-4B** (`118.3 tok/s`, 5 repeats) | `FP8_V98K` | Fast DFlash W16 P1 | 5.87 | `545.7 ± 0.1` | `568.0 ± 0.1` | `+0.0%` | 28/28 |
+| **Qwen3-4B** (`118.3 tok/s`, 5 repeats) | `FP8_V98K` | **FastDEdit W16 P2** *(matched W)* | 6.54 | `578.7 ± 0.1` | `603.8 ± 0.1` | **`+6.3%`** | 28/28 |
+| **Qwen3-4B** (`118.3 tok/s`, 5 repeats) | `FP8_V98K` | **FastDEdit W32 P3*** | **7.47** | **`597.1 ± 0.7`** | **`624.1 ± 0.2`** | **`+9.9%`** (**5.28× AR**) | 28/28 |
+| **Qwen3-8B** (`98.0 tok/s`, `V=11.68 ms`) | `FP8_152K` | Fast DFlash 8B W16 P1 | 5.89 | `436.9` | `434.2` | `+0.0%` | 28/28 |
+| **Qwen3-8B** (`98.0 tok/s`, `V=11.68 ms`) | `FP8_152K` | **FastDEdit 8B W16 P2** *(matched W)* | 6.81 | `462.7` | `481.4` | **`+5.9%` E2E / `+10.9%` Dec** | 28/28 |
+| **Qwen3-8B** (`98.0 tok/s`, `V=11.68 ms`) | `FP8_V98K` | Fast DFlash 8B W16 P1 | 5.89 | `439.5` | `436.8` | `+0.0%` | 28/28 |
+| **Qwen3-8B** (`98.0 tok/s`, `V=11.68 ms`) | `FP8_V98K` | **FastDEdit 8B W16 P2** *(matched W)* | 6.81 | `467.9` | `486.7` | **`+6.5%` E2E / `+11.4%` Dec** | 28/28 |
+| **Qwen3-8B** (`98.0 tok/s`, `V=11.68 ms`) | `FP8_V98K` | **FastDEdit 8B W32 P3*** | **7.59** | **`497.0`** | **`494.0`** | **`+13.1%`** (**5.04× AR**) | 28/28 |
 
-**Production-Roofline `FastGraphedTarget` (~4.1 ms verify, 245.2 tok/s AR — faster than stock SGLang 0.5.9):**
+*\*W16 rows are strictly window- and training-budget-matched; W32 rows compare best system configurations (no equal-budget DFlash-W32 checkpoint exists).*
 
-| Method | $\tau$ | Draft | Verify | Round | Throughput | vs AR | vs Domino W16 | vs Fast DFlash W16 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| AR Baseline (`w=1`) | 1.00 | — | 4.08 ms | 4.08 ms | 245.2 tok/s | 1.00× | — | — |
-| Baseline DEdit W32 P3 (unoptimized) | 7.63 | 9.10 ms | 3.88 ms | 12.98 ms | 515.6 tok/s | 2.10× | -35.0% | -54.3% |
-| Domino W16 (Graphed) P1 | 6.67 | 3.96 ms | 3.77 ms | 7.72 ms | 793.5 tok/s | 3.24× | — | -29.7% |
-| Fast DFlash W16 FP8 P1 *(same kernel opt)* | 5.99 | 0.74 ms | 4.12 ms | 4.85 ms | 1,128.0 tok/s | 4.60× | +42.2% | — |
-| **FastDEdit W32 FP8 P2** *(full 152K vocab)* | 7.18 | 1.37 ms | 4.26 ms | 5.63 ms | 1,114.4 tok/s | 4.54× | **+40.4%** | -1.2% |
-| **FastDEdit W32 FP8+V98K P2** *(lossless)* | **7.18** | **1.28 ms** | 4.20 ms | 5.48 ms | **1,143.9 tok/s** | **4.66×** | **+44.2%** | **+1.4%** |
+#### 2. Drafter Optimization Ablation & Roofline Reference
 
-#### 2. Heterogeneous Multi-Batch (`B = 1..16`) vs SGLang 0.5.9 (FA3 + CUDA Graph) & Fast DFlash
+- **Ablation (`StandardGraphedTarget`, Qwen3-4B W32)**: Original (`2.80 ms/edit`, `P3/P1 = -18.0%`) → Fused Kernels + Dyn GQA (`0.90 ms/edit`, **`+9.5%`**) → + Cross-Pass KV Reuse (`0.80 ms/edit`, **`+10.5%`**) → + FP8 (`0.56 ms/edit`, **`+12.5%`**) → + `V98K` (`0.49 ms/edit`, **`+13.4%`**).
+- **Optional `FastGraphedTarget (fixed_chunk=256)` Roofline** (`28/28` deterministic parity; SGLang 0.5.9 `B=1` on the same 28 prompts = `211.6 ± 18.3 tok/s`):
+  - **Qwen3-4B** (`V=4.05 ms`, 5 interleaved repeats): `FastDEdit W16 FP8+V98K P2` reaches **`1186.9 ± 1.5 E2E / 1247.1 ± 0.3 Dec tok/s`** (`+1.8%` vs symmetric `DFlash W16 FP8+V98K`); `FastDEdit W32 FP8+V98K P2` reaches **`1213.7 ± 0.3 E2E / 1277.6 ± 0.2 Dec tok/s`** (**`+4.3%`** vs symmetric DFlash W16, **`5.74×` SGLang 0.5.9 B=1**).
+  - **Qwen3-8B** (`V=6.34 ms`, 3 interleaved repeats): `FastDEdit 8B W16 FP8+V98K P2` ties symmetric DFlash (`805.5` vs `804.9 Dec`, `+0.1%`, `+2.4%` vs own P1) and `W32 FP8+V98K P2` reaches **`816.2 Dec tok/s`** (`+1.4%`).
 
-| Batch `B` | SGLang 0.5.9 (FA3+CG) | `BatchedFastTarget` AR | Fast DFlash W16 FP8 | **FastDEdit Optimal** | vs AR | vs SGLang | vs Fast DFlash |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| **1** | 242.4 tok/s | 280.4 tok/s | 2,013.8 tok/s | **2,697.9 tok/s** *(W32 FP8+V98K P3)* | **9.62×** | **11.1×** | **+34.0%** |
-| **2** | 346.0 tok/s | 559.6 tok/s | 3,162.5 tok/s | **3,997.4 tok/s** *(W32 FP8+V98K P3)* | **7.14×** | **11.6×** | **+26.4%** |
-| **4** | 931.3 tok/s | 1,099.5 tok/s | 5,535.7 tok/s | **6,241.8 tok/s** *(W32 FP8+V98K P2)* | **5.68×** | **6.70×** | **+12.8%** |
-| **8** | 1,496.8 tok/s | 2,152.5 tok/s | 9,316.9 tok/s | **9,504.1 tok/s** *(W16 FP8+V98K P2)* | **4.40×** | **6.35×** | **+2.0%** |
-| **16** | 3,582.4 tok/s | 4,141.9 tok/s | 12,200.2 tok/s | **12,851.6 tok/s** *(W16 FP8+V98K P2)* | **3.10×** | **3.59×** | **+5.3%** |
-
-See [`dedit/fast_infer/README.md`](dedit/fast_infer/README.md) for full microbenchmarks, unit tests, and benchmark reproduction commands.
+See [`dedit/fast_infer/README.md`](dedit/fast_infer/README.md) for the full 6-row ablation, 4B/8B tables, unit tests, and reproduction commands.
 
 ## Installation
 
