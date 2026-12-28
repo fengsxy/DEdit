@@ -1,8 +1,6 @@
 # Checkpoints
 
-Model weights are published separately from Git. The repository IDs below are
-stable, but access is private while the release is being prepared. The same
-links will become public at release time.
+Model weights are published separately from Git and are publicly available on Hugging Face.
 
 ## Main DEdit checkpoints
 
