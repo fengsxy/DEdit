@@ -46,27 +46,26 @@ Separates **generic drafter acceleration** (which also applies to DFlash `P1`) f
 
 ### 2. Primary Benchmark: Default Unmodified Target (`StandardGraphedTarget`, Full 152K Vocab)
 
-#### Qwen3-4B (28 prompts × 512 tokens, 5 repeats, 95% CI, `AR = 117.2 ± 0.2 E2E / 118.3 ± 0.0 Dec tok/s`)
+#### Qwen3-4B (28 prompts × 512 tokens, 5 repeats, 95% CI, `AR = 118.3 ± 0.0 Dec tok/s`)
 
-| Method | $\tau$ | E2E tok/s (95% CI) | Decode tok/s (95% CI) | vs Fast DFlash (Dec) | Same-W Parity |
-|---|---:|---:|---:|---:|:---:|
-| Original DEdit W32 P3 | 7.57 | — | `346.9` | `-38.6%` | 28/28 |
-| Fast DFlash W16 P1 (FP8) | 5.87 | `542.6 ± 0.1` | `564.6 ± 0.1` | `+0.0%` | 28/28 |
-| **FastDEdit W16 P2 (FP8)** | 6.54 | `573.0 ± 0.1` | `597.7 ± 0.0` | **`+5.9%`** | 28/28 |
-| FastDEdit W32 P1 (FP8) | 5.83 | `529.8 ± 0.1` | `550.8 ± 0.1` | `-2.4%` | 28/28 |
-| **FastDEdit W32 P2 (FP8)** | 6.95 | `584.7 ± 0.3` | `610.4 ± 0.1` | **`+8.1%`** (+10.8% vs P1) | 28/28 |
-| **FastDEdit W32 P3 (FP8)** | **7.48** | **`590.6 ± 0.7`** | **`616.9 ± 0.1`** | **`+9.3%`** (**5.21× AR**) | 28/28 |
+| Method | $\tau$ | Draft | Decode tok/s | vs AR | vs Fast DFlash | Same-W Parity |
+|---|---:|---:|---:|---:|---:|:---:|
+| Original DEdit W32 P3 | 7.57 | 10.42 ms | `346.9` | 2.93× | `-38.6%` | 28/28 |
+| FastDomino W16 *(same kernel opt)* | 6.27 | 1.91 ms | `547.9` | 4.63× | `-2.9%` | 28/28 |
+| Fast DFlash W16 (FP8) | 5.87 | 0.64 ms | `564.6 ± 0.1` | 4.77× | `+0.0%` | 28/28 |
+| **FastDEdit W16 P2 (FP8)** | 6.54 | 1.20 ms | **`597.7 ± 0.0`** | **5.05×** | **`+5.9%`** | 28/28 |
+| FastDEdit W32 P1 (FP8) | 5.83 | 0.66 ms | `550.8 ± 0.1` | 4.66× | `-2.4%` | 28/28 |
+| **FastDEdit W32 P2 (FP8)** | 6.95 | 1.21 ms | **`610.4 ± 0.1`** | **5.16×** | **`+8.1%`** (+10.8% vs P1) | 28/28 |
+| **FastDEdit W32 P3 (FP8)** | **7.48** | **1.76 ms** | **`616.9 ± 0.1`** | **5.21×** | **`+9.3%`** (+12.0% vs P1) | 28/28 |
 
-#### Qwen3-8B (28 prompts × 512 tokens, `AR = 98.0 tok/s`, `Verify = 11.68 ms` stable across all rows)
+#### Qwen3-8B (28 prompts × 512 tokens, `AR = 98.0 tok/s`, `Verify = 11.68–11.85 ms`)
 
-| Precision | Method | $\tau$ | Draft | Verify | E2E tok/s | Decode tok/s | vs Fast DFlash (E2E / Dec) | Same-W Parity |
-|---|---|---:|---:|---:|---:|---:|---:|:---:|
-| `BF16` | Fast DFlash 8B W16 P1 | 5.97 | 1.29 ms | 11.68 ms | 427.2 | 425.7 | `+0.0% / +0.0%` | 28/28 |
-| `BF16` | **FastDEdit 8B W16 P2** | 6.76 | 2.43 ms | 11.68 ms | 435.6 | 445.4 | **`+2.0% / +4.6%`** | 28/28 |
-| `BF16` | **FastDEdit 8B W32 P2** | 7.28 | 2.48 ms | 11.71 ms | 465.2 | 475.2 | **`+8.9% / +11.6%`** | 28/28 |
-| `FP8` | Fast DFlash 8B W16 P1 | 5.89 | 0.88 ms | 11.68 ms | 436.9 | 434.2 | `+0.0% / +0.0%` | 28/28 |
-| `FP8` | **FastDEdit 8B W16 P2** | 6.81 | 1.65 ms | 11.68 ms | 462.7 | 481.4 | **`+5.9% / +10.9%`** | 28/28 |
-| `FP8` | **FastDEdit 8B W32 P2** | **7.15** | **1.67 ms** | 11.72 ms | **`489.0`** | **`487.9`** | **`+11.9% / +12.4%`** (**4.98× AR**) | 28/28 |
+| Method | $\tau$ | Draft | Verify | Decode tok/s | vs AR | vs Fast DFlash | Same-W Parity |
+|---|---:|---:|---:|---:|---:|---:|:---:|
+| FastDomino 8B W16 *(same kernel opt)* | 6.38 | 2.40 ms | 11.85 ms | 418.6 | 4.27× | `-3.6%` | 28/28 |
+| Fast DFlash 8B W16 (FP8) | 5.89 | 0.88 ms | 11.68 ms | 434.2 | 4.43× | `+0.0%` | 28/28 |
+| **FastDEdit 8B W16 P2 (FP8)** | 6.81 | 1.65 ms | 11.68 ms | **481.4** | **4.91×** | **`+10.9%`** | 28/28 |
+| **FastDEdit 8B W32 P2 (FP8)** | **7.15** | **1.67 ms** | 11.72 ms | **487.9** | **4.98×** | **`+12.4%`** | 28/28 |
 
 ---
 
@@ -86,17 +85,17 @@ To measure the tightest single-request roofline where target verification is fus
 
 *Scaling note*: On `FastGraphedTarget`, moving from Qwen3-4B to Qwen3-8B does **not** automatically widen DEdit's single-request advantage over symmetric DFlash because both models have 36 layers and the 5-layer drafter widens from `H=2560 → 4096` alongside the target, keeping `D_edit / V ≈ 13%`. Larger relative gains emerge whenever `D_edit / V` is smaller (default unmodified target, deeper 32B/72B targets, multi-GPU TP communication, or moderate multi-batch `B=2..7`).
 
-### 4. Heterogeneous Multi-Batch Scaling (`BatchedFastTarget`, All 28 Prompts, FP8 Full 152K Vocab)
+### 4. Heterogeneous Multi-Batch Scaling (`B = 1, 2, 4, 8, 16`, Qwen3-4B, 32 Balanced Prompts, Unified FP8 Full 152K Vocab)
 
-Each batch slot decodes a distinct prompt from the 7 official suites with independent sequence length and acceptance length in steady-state decode:
+Thermal-guarded (`<= 75°C`, zero throttling, `Verify` aligned within `0.01 ms` per batch size) steady-state decode on `BatchedFastTarget`:
 
-| Batch `B` | Batched AR (4B) | FastDEdit (4B) | $\tau$ (4B) | 4B Total Throughput | 4B vs AR | Batched AR (8B) | FastDEdit (8B) | $\tau$ (8B) | 8B Total Throughput | 8B vs AR |
-|---:|---:|---|---:|---:|---:|---:|---|---:|---:|---:|
-| **1** | 279.0 | W32 P2 | 6.71 | **1,258.7 tok/s** | **4.51×** | 172.5 | W16 P2 | 6.99 | **870.9 tok/s** | **5.05×** |
-| **2** | 512.7 | W16 P2 | 6.17 | **2,279.6 tok/s** | **4.45×** | 294.0 | W16 P2 | 7.21 | **1,637.3 tok/s** | **5.57×** |
-| **4** | 962.8 | W16 P2 | 6.24 | **4,128.5 tok/s** | **4.29×** | 556.6 | W16 P2 | 7.55 | **3,055.3 tok/s** | **5.49×** |
-| **7** | 1,654.5 | W16 P2 | 6.22 | **5,917.8 tok/s** | **3.58×** | 891.3 | W16 P2 | 7.56 | **4,341.6 tok/s** | **4.87×** |
-| **14** | 3,010.7 | W16 P1 | 5.49 | **7,549.5 tok/s** | **2.51×** | 1,664.2 | W16 P1 | 6.84 | **5,435.9 tok/s** | **3.27×** |
+| Batch `B` | Batched AR | Fast DFlash W16 | **FastDEdit** | $\tau$ (DFlash / DEdit) | vs AR | vs Fast DFlash |
+|---:|---:|---:|---:|---:|---:|---:|
+| **1** | 269.1 tok/s | 1,258.3 tok/s | **1,287.4 tok/s** *(W32 P2)* | 5.76 / **7.02** | **4.78×** | **+2.3%** |
+| **2** | 544.2 tok/s | 2,319.5 tok/s | **2,386.0 tok/s** *(W16 P2)* | 5.53 / **6.34** | **4.38×** | **+2.9%** |
+| **4** | 1,068.4 tok/s | 4,229.2 tok/s | **4,345.2 tok/s** *(W16 P2)* | 5.55 / **6.36** | **4.07×** | **+2.7%** |
+| **8** | 2,049.3 tok/s | 6,847.1 tok/s | **6,744.2 tok/s** *(W16 P2)* | 5.65 / **6.30** | **3.29×** | -1.5% |
+| **16** | 3,779.6 tok/s | 8,825.5 tok/s | **8,782.5 tok/s** *(W16 P1)* | 5.60 / 5.53 | **2.32×** | -0.5% |
 
 ---
 

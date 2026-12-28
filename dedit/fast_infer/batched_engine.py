@@ -194,7 +194,7 @@ class BatchedFastTarget:
             x_norm = mlp_out
 
         logits = self.lm_head(x_norm)
-        fast_argmax_2d(logits, buf["arg_v"], buf["arg_i"], buf["post"].view(M), None, num_splits=8)
+        fast_argmax_2d(logits, buf["arg_v"], buf["arg_i"], buf["post"].view(M), num_splits=8)
 
     @torch.inference_mode()
     def capture(self, width: int) -> None:

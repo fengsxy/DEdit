@@ -55,30 +55,30 @@ python dedit/fast_infer/cli_generate.py \
 
 ### Measured H100 NVL Performance (Qwen3-4B, Full CUDA Graph, Full 152K Vocabulary)
 
-All measurements cover all 7 official suites (28 prompts: GSM8K, MATH-500, AIME25, HumanEval, MBPP, LiveCodeBench, MT-Bench) under greedy decoding (`temperature=0`, `enable_thinking=False`, zero overlap).
+All benchmarks cover all 7 official suites (GSM8K, MATH-500, AIME25, HumanEval, MBPP, LiveCodeBench, MT-Bench) under greedy decoding (`temperature=0`, `enable_thinking=False`, zero overlap). All fast drafters share the same Triton + single-CUDA-Graph engine over the full 152K vocabulary (FP8 for `Fast DFlash` / `FastDEdit`; optimal BF16 for `FastDomino`'s 15-step serial GRU projector).
 
-#### 1. Single-Request Speedup (Default Unmodified Target, 28 prompts × 1,024 tokens)
+#### 1. Single-Request Speedup (Default Unmodified Target, 28 prompts × 512 tokens)
 
-| Method | $\tau$ | Throughput | Speedup vs AR |
-|---|---:|---:|---:|
-| AR Baseline | 1.00 | 119.3 tok/s | 1.00× |
-| DEdit W32 P3 *(Original)* | 7.60 | 351.3 tok/s | 2.95× |
-| Domino W16 | 6.74 | 458.4 tok/s | 3.84× |
-| DFlash W16 *(Fast FP8)* | 5.95 | 544.0 tok/s | 4.56× |
-| **FastDEdit W32 P2** *(BF16)* | 7.14 | **556.2 tok/s** | **4.66×** |
-| **FastDEdit W32 P3** *(FP8)* | **7.56** | **573.7 tok/s** | **4.81×** |
+| Method | $\tau$ | Draft | Throughput | Speedup vs AR |
+|---|---:|---:|---:|---:|
+| AR Baseline | 1.00 | — | 118.3 tok/s | 1.00× |
+| Original DEdit W32 P3 | 7.57 | 10.42 ms | 346.9 tok/s | 2.93× |
+| FastDomino W16 | 6.27 | 1.91 ms | 547.9 tok/s | 4.63× |
+| Fast DFlash W16 | 5.87 | 0.64 ms | 564.5 tok/s | 4.77× |
+| **FastDEdit W16 P2** | 6.54 | 1.20 ms | **596.7 tok/s** | **5.04×** |
+| **FastDEdit W32 P3** | **7.48** | **1.76 ms** | **615.9 tok/s** | **5.21×** |
 
-#### 2. Heterogeneous Multi-Batch Scaling (`B = 1..14`, All 28 Prompts, FP8 Full 152K Vocab)
+#### 2. Heterogeneous Multi-Batch (`B = 1, 2, 4, 8, 16`, 32 Balanced Prompts, Unified FP8)
 
-| Batch `B` | Batched AR | FastDEdit | $\tau$ | Total Throughput | Speedup vs AR |
-|---:|---:|---|---:|---:|---:|
-| **1** | 279.0 tok/s | FastDEdit W32 P2 | 6.71 | **1,258.7 tok/s** | **4.51×** |
-| **2** | 512.7 tok/s | FastDEdit W16 P2 | 6.17 | **2,279.6 tok/s** | **4.45×** |
-| **4** | 962.8 tok/s | FastDEdit W16 P2 | 6.24 | **4,128.5 tok/s** | **4.29×** |
-| **7** | 1,654.5 tok/s | FastDEdit W16 P2 | 6.22 | **5,917.8 tok/s** | **3.58×** |
-| **14** | 3,010.7 tok/s | FastDEdit W16 P1 | 5.49 | **7,549.5 tok/s** | **2.51×** |
+| Batch `B` | Batched AR | Fast DFlash W16 | **FastDEdit** | $\tau$ (DFlash / DEdit) | vs AR | vs Fast DFlash |
+|---:|---:|---:|---:|---:|---:|---:|
+| **1** | 269.1 tok/s | 1,258.3 tok/s | **1,287.4 tok/s** *(W32 P2)* | 5.76 / **7.02** | **4.78×** | **+2.3%** |
+| **2** | 544.2 tok/s | 2,319.5 tok/s | **2,386.0 tok/s** *(W16 P2)* | 5.53 / **6.34** | **4.38×** | **+2.9%** |
+| **4** | 1,068.4 tok/s | 4,229.2 tok/s | **4,345.2 tok/s** *(W16 P2)* | 5.55 / **6.36** | **4.07×** | **+2.7%** |
+| **8** | 2,049.3 tok/s | 6,847.1 tok/s | **6,744.2 tok/s** *(W16 P2)* | 5.65 / **6.30** | **3.29×** | -1.5% |
+| **16** | 3,779.6 tok/s | 8,825.5 tok/s | **8,782.5 tok/s** *(W16 P1)* | 5.60 / 5.53 | **2.32×** | -0.5% |
 
-*Note: Multi-batch runs in steady-state decode on `BatchedFastTarget` (with each slot decoding a distinct prompt independently). See [`dedit/fast_infer/README.md`](dedit/fast_infer/README.md) for Qwen3-8B results, the kernel ablation ladder, 5-repeat 95% CIs, SGLang 0.5.9 unified E2E baselines, unit tests, and reproduction commands.*
+*Note: Multi-batch runs in steady-state decode on `BatchedFastTarget` (each slot decoding a distinct prompt independently under a single static CUDA Graph). See [`dedit/fast_infer/README.md`](dedit/fast_infer/README.md) for Qwen3-8B results, the kernel ablation ladder, 5-repeat 95% CIs, SGLang 0.5.9 unified E2E baselines, unit tests, and reproduction commands.*
 
 ## Installation
 
