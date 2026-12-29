@@ -15,13 +15,22 @@ import sgl_kernel
 import torch
 import torch.nn.functional as F
 
-from kernels import (
-    FastLinear,
-    flash_gqa_attn,
-    k_norm_rope_scatter_prefill,
-    precompute_cos_sin,
-    qk_norm_rope_scatter_edit,
-)
+try:
+    from .kernels import (
+        FastLinear,
+        flash_gqa_attn,
+        k_norm_rope_scatter_prefill,
+        precompute_cos_sin,
+        qk_norm_rope_scatter_edit,
+    )
+except ImportError:
+    from kernels import (
+        FastLinear,
+        flash_gqa_attn,
+        k_norm_rope_scatter_prefill,
+        precompute_cos_sin,
+        qk_norm_rope_scatter_edit,
+    )
 
 
 @dataclass

@@ -15,22 +15,40 @@ import sgl_kernel
 import torch
 import torch.nn.functional as F
 
-from batched_kernels import (
-    batched_flash_gqa_attn,
-    batched_qk_norm_rope_scatter_edit,
-    batched_qk_norm_rope_scatter_pass1,
-)
-from fast_drafter import _FastDraftLayer
-from fast_target import _FastTargetLayer
-from kernels import (
-    FastLinear,
-    fast_argmax_2d,
-    fused_add_rmsnorm_fp8_quant,
-    fused_rmsnorm_fp8_quant,
-    fused_silu_mul_fp8_quant,
-    k_norm_rope_scatter_prefill,
-    precompute_cos_sin,
-)
+try:
+    from .batched_kernels import (
+        batched_flash_gqa_attn,
+        batched_qk_norm_rope_scatter_edit,
+        batched_qk_norm_rope_scatter_pass1,
+    )
+    from .fast_drafter import _FastDraftLayer
+    from .fast_target import _FastTargetLayer
+    from .kernels import (
+        FastLinear,
+        fast_argmax_2d,
+        fused_add_rmsnorm_fp8_quant,
+        fused_rmsnorm_fp8_quant,
+        fused_silu_mul_fp8_quant,
+        k_norm_rope_scatter_prefill,
+        precompute_cos_sin,
+    )
+except ImportError:
+    from batched_kernels import (
+        batched_flash_gqa_attn,
+        batched_qk_norm_rope_scatter_edit,
+        batched_qk_norm_rope_scatter_pass1,
+    )
+    from fast_drafter import _FastDraftLayer
+    from fast_target import _FastTargetLayer
+    from kernels import (
+        FastLinear,
+        fast_argmax_2d,
+        fused_add_rmsnorm_fp8_quant,
+        fused_rmsnorm_fp8_quant,
+        fused_silu_mul_fp8_quant,
+        k_norm_rope_scatter_prefill,
+        precompute_cos_sin,
+    )
 
 
 class BatchedFastTarget:

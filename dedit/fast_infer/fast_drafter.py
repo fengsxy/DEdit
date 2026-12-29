@@ -25,18 +25,32 @@ import sgl_kernel
 import torch
 import torch.nn.functional as F
 
-from kernels import (
-    FastLinear,
-    fast_argmax_2d,
-    flash_gqa_attn,
-    fused_add_rmsnorm_fp8_quant,
-    fused_rmsnorm_fp8_quant,
-    fused_silu_mul_fp8_quant,
-    k_norm_rope_scatter_prefill,
-    precompute_cos_sin,
-    qk_norm_rope_scatter_edit,
-    qk_norm_rope_scatter_pass1,
-)
+try:
+    from .kernels import (
+        FastLinear,
+        fast_argmax_2d,
+        flash_gqa_attn,
+        fused_add_rmsnorm_fp8_quant,
+        fused_rmsnorm_fp8_quant,
+        fused_silu_mul_fp8_quant,
+        k_norm_rope_scatter_prefill,
+        precompute_cos_sin,
+        qk_norm_rope_scatter_edit,
+        qk_norm_rope_scatter_pass1,
+    )
+except ImportError:
+    from kernels import (
+        FastLinear,
+        fast_argmax_2d,
+        flash_gqa_attn,
+        fused_add_rmsnorm_fp8_quant,
+        fused_rmsnorm_fp8_quant,
+        fused_silu_mul_fp8_quant,
+        k_norm_rope_scatter_prefill,
+        precompute_cos_sin,
+        qk_norm_rope_scatter_edit,
+        qk_norm_rope_scatter_pass1,
+    )
 
 
 @dataclass
