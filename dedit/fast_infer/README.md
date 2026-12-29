@@ -132,7 +132,7 @@ This is the end-to-end throughput of SGLang 0.5.9 on Qwen3-4B without speculativ
 
 ### Multiple Requests
 
-This test batches `B` different prompts on Qwen3-4B with the optimized target and FP8 drafting (single thermal-guarded run). Throughput is in tok/s, summed over the batch.
+This test batches `B` different prompts on Qwen3-4B with the optimized target and FP8 drafting (single thermal-guarded run). Throughput is in tok/s, summed over the batch, and each row reports the highest-throughput `FastDEdit` setting for that `B`.
 
 | `B` | FastDEdit setting | $\tau$, Fast DFlash W16 | $\tau$, FastDEdit | AR | Fast DFlash W16 | FastDEdit | vs AR | vs Fast DFlash |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -140,9 +140,9 @@ This test batches `B` different prompts on Qwen3-4B with the optimized target an
 | 2 | W16 P2 | 5.53 | **6.34** | 544.2 | 2,319.5 | **2,386.0** | 4.38× | +2.9% |
 | 4 | W16 P2 | 5.55 | **6.36** | 1,068.4 | 4,229.2 | **4,345.2** | 4.07× | +2.7% |
 | 8 | W16 P2 | 5.65 | **6.30** | 2,049.3 | **6,847.1** | 6,744.2 | 3.29× | -1.5% |
-| 16 | W16 P1 | **5.60** | 5.53 | 3,779.6 | **8,825.5** | 8,782.5 | 2.32× | -0.5% |
+| 16 | W16 P1 *(no edit)* | **5.60** | 5.53 | 3,779.6 | **8,825.5** | 8,782.5 | 2.32× | -0.5% |
 
-In this single run, editing raises throughput by 2–3% over Fast DFlash for `B = 1..4` (within run-to-run variance across earlier runs), while Fast DFlash is slightly faster at `B = 8` and `16`.
+In this single run, editing raises throughput by 2–3% over Fast DFlash for `B = 1..4` (within run-to-run variance across earlier runs), while Fast DFlash is slightly faster at `B = 8` and `16`. At `B = 16`, `FastDEdit` W16 P2 still maintains a higher acceptance length ($\tau = 6.23$ vs. 5.60), but the edit pass becomes compute-bound (+1.41 ms), so `W16 P1` without editing achieves slightly higher throughput (8,782.5 vs. 8,645.2 tok/s). Note also that the static-batch loop stops when the slowest slot reaches 256 tokens (without early EOS exit), which lowers $\tau$ slightly for all methods at `B >= 2` relative to `B = 1` (e.g., W16 P2 is $\tau = 6.57$ at `B = 1` vs. 6.23–6.36 at `B = 2..16`).
 
 ## Files
 
