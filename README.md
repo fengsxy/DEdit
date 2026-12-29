@@ -107,7 +107,7 @@ This test uses Qwen3-4B with the default Hugging Face target and 28 prompts (up 
 | --- | ---: | ---: | ---: | ---: |
 | AR | 1.00 | — | 122.3 | 1.00× |
 | DEdit W32 P3, original engine | **7.57** | 10.42 | 346.9 | 2.84× |
-| FastDomino W16 | 6.27 | 1.91 | 516.3 | 4.22× |
+| FastDomino W16 | 6.22 | 1.51 | 531.5 | 4.35× |
 | Fast DFlash W16 | 5.87 | **0.64** | 541.0 | 4.42× |
 | FastDEdit W16 P2 | 6.54 | 1.20 | 562.2 | 4.60× |
 | FastDEdit W32 P3 | 7.48 | 1.76 | **567.2** | **4.64×** |

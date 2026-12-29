@@ -98,6 +98,45 @@ def _wait_cool(phys_gpu: int, max_temp: float, timeout_s: float = 90.0) -> None:
 
 
 @triton.jit
+def _gru_cell_kernel(
+    gi_ptr,
+    gh_ptr,
+    h_in_ptr,
+    h_out_ptr,
+    G: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    pid = tl.program_id(0)
+    offs = pid * BLOCK + tl.arange(0, BLOCK)
+    mask = offs < G
+    r_i = tl.load(gi_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+    z_i = tl.load(gi_ptr + G + offs, mask=mask, other=0.0).to(tl.float32)
+    n_i = tl.load(gi_ptr + 2 * G + offs, mask=mask, other=0.0).to(tl.float32)
+    r_h = tl.load(gh_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+    z_h = tl.load(gh_ptr + G + offs, mask=mask, other=0.0).to(tl.float32)
+    n_h = tl.load(gh_ptr + 2 * G + offs, mask=mask, other=0.0).to(tl.float32)
+    h = tl.load(h_in_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+
+    r = tl.sigmoid(r_i + r_h)
+    z = tl.sigmoid(z_i + z_h)
+    arg = n_i + r * n_h
+    n = 2.0 * tl.sigmoid(2.0 * arg) - 1.0
+    h_new = (1.0 - z) * n + z * h
+    tl.store(h_out_ptr + offs, h_new.to(tl.bfloat16), mask=mask)
+
+
+@triton.jit
+def _add_silu_kernel(a_ptr, b_ptr, out_ptr, N: tl.constexpr, BLOCK: tl.constexpr):
+    offs = tl.arange(0, BLOCK)
+    mask = offs < N
+    x = tl.load(a_ptr + offs, mask=mask, other=0.0).to(tl.float32) + tl.load(
+        b_ptr + offs, mask=mask, other=0.0
+    ).to(tl.float32)
+    y = x * tl.sigmoid(x)
+    tl.store(out_ptr + offs, y.to(tl.bfloat16), mask=mask)
+
+
+@triton.jit
 def _add_argmax_stage1(
     a_ptr,
     b_ptr,
@@ -156,14 +195,19 @@ def _fast_add_argmax_1d(
 
 
 class FastDominoDrafter:
-    """Single-CUDA-Graph kernel-optimized Domino drafter (same Triton backbone as FastDEdit)."""
+    """Single-CUDA-Graph kernel-optimized Domino drafter.
+
+    Uses the same FP8/BF16 Triton 5-layer backbone + lm_head as FastDEdit, paired
+    with a fused Triton GRU cell, hoisted parallel proj0_h, fused add_silu, and a
+    BF16 serial projection head (fastest for M=1 GEMV) + fused add_argmax_1d.
+    """
 
     def __init__(
         self,
         draft_model,
         target_model,
         max_len: int = 3072,
-        precision: str = "bf16",
+        precision: str = "fp8",
         num_kv_splits: int = 16,
     ):
         self.model = draft_model
@@ -206,13 +250,33 @@ class FastDominoDrafter:
         self.fc = FastLinear(draft_model.fc.weight, precision=precision)
         self.hidden_norm_w = draft_model.hidden_norm.weight.detach().contiguous()
         self.final_norm_w = draft_model.norm.weight.detach().contiguous()
+
+        # Serial head in BF16 (fastest for M=1 GEMV) with fused Triton GRU & split proj0.
         self.prefix_gru = draft_model.prefix_gru
-        self.proj0 = FastLinear(
-            draft_model.embed_proj[0].weight.detach(), precision="bf16"
+        self.w_ih = draft_model.prefix_gru.weight_ih_l0.detach().contiguous()
+        self.w_hh = draft_model.prefix_gru.weight_hh_l0.detach().contiguous()
+        self.b_ih = (
+            draft_model.prefix_gru.bias_ih_l0.detach().contiguous()
+            if getattr(draft_model.prefix_gru, "bias_ih_l0", None) is not None
+            else None
         )
+        self.b_hh = (
+            draft_model.prefix_gru.bias_hh_l0.detach().contiguous()
+            if getattr(draft_model.prefix_gru, "bias_hh_l0", None) is not None
+            else None
+        )
+        p0_w = draft_model.embed_proj[0].weight.detach().contiguous()
+        self.proj0_b = (
+            draft_model.embed_proj[0].bias.detach().contiguous()
+            if draft_model.embed_proj[0].bias is not None
+            else None
+        )
+        self.proj0_h = p0_w[:, : self.hidden_size].contiguous()
+        self.proj0_s = p0_w[:, self.hidden_size :].contiguous()
         self.proj2 = FastLinear(
-            draft_model.embed_proj[2].weight.detach(), precision=precision
+            draft_model.embed_proj[2].weight.detach(), precision="bf16"
         )
+        self.emb_block = triton.next_power_of_2(self.emb_dim)
 
         self.layers: list[_FastDraftLayer] = []
         for layer in draft_model.layers:
@@ -333,21 +397,42 @@ class FastDominoDrafter:
         self._fp8_fc_s = torch.empty(
             self.verify_width, 1, dtype=torch.float32, device=dev
         )
-        self._fp8_p2_q = torch.empty(
-            1, self.emb_dim, dtype=torch.float8_e4m3fn, device=dev
-        )
-        self._fp8_p2_s = torch.empty(1, 1, dtype=torch.float32, device=dev)
-
         self._arg1_pv = torch.empty(1, 32, dtype=torch.float32, device=dev)
         self._arg1_pi = torch.empty(1, 32, dtype=torch.int32, device=dev)
         self._add_pv = torch.empty(32, dtype=torch.float32, device=dev)
         self._add_pi = torch.empty(32, dtype=torch.int32, device=dev)
         self._tok_tmp = torch.empty(1, dtype=torch.long, device=dev)
         self._pair_ids = torch.empty(2, dtype=torch.long, device=dev)
-        self._cat_buf = torch.empty(
-            1, self.hidden_size + self.gru_hidden_dim, dtype=self.dtype, device=dev
+        self._h_state_a = torch.zeros(
+            1, self.gru_hidden_dim, dtype=self.dtype, device=dev
+        )
+        self._h_state_b = torch.zeros(
+            1, self.gru_hidden_dim, dtype=self.dtype, device=dev
+        )
+        self._mid_buf = torch.empty(1, self.emb_dim, dtype=self.dtype, device=dev)
+        self._zeros_h = torch.zeros(
+            1, self.gru_hidden_dim, dtype=self.dtype, device=dev
+        )
+        self._init_gh = (
+            self.b_hh.unsqueeze(0).contiguous()
+            if self.b_hh is not None
+            else torch.zeros(1, 3 * self.gru_hidden_dim, dtype=self.dtype, device=dev)
         )
         self._capture_graph()
+
+    def _gru_step_fused(
+        self,
+        x_1h: torch.Tensor,
+        h_in: torch.Tensor,
+        h_out: torch.Tensor,
+        first_step: bool = False,
+    ) -> None:
+        G = self.gru_hidden_dim
+        gi = F.linear(x_1h, self.w_ih, self.b_ih)
+        gh = self._init_gh if first_step else F.linear(h_in, self.w_hh, self.b_hh)
+        _gru_cell_kernel[(triton.cdiv(G, 256),)](
+            gi, gh, h_in, h_out, G=G, BLOCK=256, num_warps=4
+        )
 
     def _body(self) -> None:
         W = self.block_size
@@ -492,21 +577,45 @@ class FastDominoDrafter:
             base[:1], self._arg1_pv, self._arg1_pi, self._tok_tmp, num_splits=32
         )
         self.out_verify_buf[0, 1:2].copy_(self._tok_tmp)
+
+        h_proj = F.linear(h_final, self.proj0_h, self.proj0_b)
         self._pair_ids[:1].copy_(self.anchor_buf)
         self._pair_ids[1:].copy_(self._tok_tmp)
-        _, state = self.prefix_gru(
-            F.embedding(self._pair_ids, self.embed_weight).unsqueeze(0)
+        pair_gi = F.linear(
+            F.embedding(self._pair_ids, self.embed_weight), self.w_ih, self.b_ih
         )
-        H = self.hidden_size
+        G = self.gru_hidden_dim
+        _gru_cell_kernel[(triton.cdiv(G, 256),)](
+            pair_gi[0],
+            self._init_gh,
+            self._zeros_h,
+            self._h_state_a,
+            G=G,
+            BLOCK=256,
+            num_warps=4,
+        )
+        gh1 = F.linear(self._h_state_a, self.w_hh, self.b_hh)
+        _gru_cell_kernel[(triton.cdiv(G, 256),)](
+            pair_gi[1],
+            gh1,
+            self._h_state_a,
+            self._h_state_b,
+            G=G,
+            BLOCK=256,
+            num_warps=4,
+        )
+        h_cur, h_nxt = self._h_state_b, self._h_state_a
         for j in range(1, W):
-            self._cat_buf[0, :H].copy_(h_final[j])
-            self._cat_buf[0, H:].copy_(state[0, 0])
-            mid = F.silu(self.proj0(self._cat_buf))
-            bias = (
-                self.proj2(mid, self._fp8_p2_q, self._fp8_p2_s)
-                if self.precision == "fp8"
-                else self.proj2(mid)
+            s_proj = F.linear(h_cur, self.proj0_s)
+            _add_silu_kernel[(1,)](
+                s_proj,
+                h_proj[j],
+                self._mid_buf,
+                N=self.emb_dim,
+                BLOCK=self.emb_block,
+                num_warps=4,
             )
+            bias = self.proj2(self._mid_buf)
             _fast_add_argmax_1d(
                 base[j],
                 bias[0],
@@ -517,9 +626,13 @@ class FastDominoDrafter:
             )
             self.out_verify_buf[0, j + 1 : j + 2].copy_(self._tok_tmp)
             if j + 1 < W:
-                _, state = self.prefix_gru(
-                    F.embedding(self._tok_tmp, self.embed_weight).unsqueeze(0), state
+                self._gru_step_fused(
+                    F.embedding(self._tok_tmp, self.embed_weight),
+                    h_cur,
+                    h_nxt,
+                    first_step=False,
                 )
+                h_cur, h_nxt = h_nxt, h_cur
 
     @torch.inference_mode()
     def _capture_graph(self) -> None:
@@ -896,7 +1009,7 @@ def main() -> None:
             for lbl, mdl, W, npass, prec in specs
         }
         dom_drafter: Optional[FastDominoDrafter] = (
-            FastDominoDrafter(domino_w16, target, max_len=max_len, precision="bf16")
+            FastDominoDrafter(domino_w16, target, max_len=max_len, precision="fp8")
             if domino_w16 is not None
             else None
         )
@@ -922,8 +1035,9 @@ def main() -> None:
             }
             for lbl, _, W, _, _ in specs
         }
+        dom_label = "FastDomino W16 (FP8+BF16)"
         if dom_drafter is not None:
-            stats["FastDomino W16 (BF16)"] = {
+            stats[dom_label] = {
                 "dec": [],
                 "e2e": [],
                 "mac": [],
@@ -975,7 +1089,7 @@ def main() -> None:
                     )
                     for _, ids in prompts
                 ]
-                s = stats["FastDomino W16 (BF16)"]
+                s = stats[dom_label]
                 tot_tok = sum(r["n_out"] for r in runs)
                 s["dec"].append(tot_tok / sum(r["dec_s"] for r in runs))
                 s["e2e"].append(tot_tok / sum(r["e2e_s"] for r in runs))
@@ -1090,9 +1204,9 @@ def main() -> None:
             "ar_e2e_ci95": ar_e2e_ci,
             "cells": {},
         }
-        ordered_labels = (
-            ["FastDomino W16 (BF16)"] if dom_drafter is not None else []
-        ) + [lbl for lbl, *_ in specs]
+        ordered_labels = ([dom_label] if dom_drafter is not None else []) + [
+            lbl for lbl, *_ in specs
+        ]
         for lbl in ordered_labels:
             s = stats[lbl]
             W = s["W"]

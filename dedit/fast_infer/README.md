@@ -70,7 +70,7 @@ The single-request tests use 28 prompts with up to 512 new tokens. At a fixed bl
 
 ### Default Target
 
-Both tables below average equally across the 7 suites (`1 / mean_suite(TPOT)`, matching the paper aggregation).
+Both tables below average equally across the 7 suites (`1 / mean_suite(TPOT)`, matching the paper aggregation). FastDomino uses the same FP8 Triton backbone with a fused Triton GRU cell and BF16 serial projection head.
 
 **Qwen3-4B.**
 
@@ -78,7 +78,7 @@ Both tables below average equally across the 7 suites (`1 / mean_suite(TPOT)`, m
 | --- | ---: | ---: | ---: | ---: | ---: |
 | AR | 1.00 | — | 122.3 | 1.00× | — |
 | DEdit W32 P3, original engine | **7.57** | 10.42 | 346.9 | 2.84× | -35.9% |
-| FastDomino W16 | 6.27 | 1.91 | 516.3 | 4.22× | -4.6% |
+| FastDomino W16 | 6.22 | 1.51 | 531.5 | 4.35× | -1.8% |
 | Fast DFlash W16 | 5.87 | **0.64** | 541.0 | 4.42× | 0.0% |
 | FastDEdit W16 P2 | 6.54 | 1.20 | 562.2 | 4.60× | +3.9% |
 | FastDEdit W32 P1 | 5.83 | 0.66 | 522.0 | 4.27× | -3.5% |
@@ -89,7 +89,7 @@ Both tables below average equally across the 7 suites (`1 / mean_suite(TPOT)`, m
 
 | Method | $\tau$ | Draft (ms) | Verify (ms) | Throughput (tok/s) | vs AR | vs Fast DFlash |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| FastDomino W16 | 6.38 | 2.40 | 11.85 | 418.6 | 4.27× | -3.6% |
+| FastDomino W16 | 6.41 | 1.80 | 11.86 | 436.9 | 4.46× | +0.6% |
 | Fast DFlash W16 | 5.89 | **0.88** | 11.68 | 434.2 | 4.43× | 0.0% |
 | FastDEdit W16 P2 | 6.81 | 1.65 | 11.68 | 481.4 | 4.91× | +10.9% |
 | FastDEdit W32 P2 | **7.15** | 1.67 | 11.72 | **487.9** | **4.98×** | **+12.4%** |
