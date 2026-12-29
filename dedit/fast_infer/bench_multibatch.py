@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Heterogeneous Multi-Batch (B = 1, 2, 4, 8, 16) Full-CUDA-Graph Benchmark.
 
-Each batch slot b in [0, B) decodes a DIFFERENT prompt from the 7 DEdit suites
-with its own independent sequence length, KV cache, and acceptance length.
-Compares Batched AR (w=1), Batched Fast DFlash W16 (BF16/FP8), and Batched
-FastDEdit W32 (BF16 P1-P3, FP8 P1-P3, FP8+V98K P2-P3) in steady-state active
-batching (all B slots active during the timed window).
+Evaluates 32 balanced prompts interleaved across all 7 official DEdit suites
+(gsm8k, math500, aime25, humaneval, mbpp, livecodebench, mt-bench) so every
+power-of-two batch size B in {1, 2, 4, 8, 16} partitions the 32 prompts cleanly
+with zero padding. Compares Batched AR (w=1), Fast DFlash W16, FastDEdit W16
+(P1, P2), and FastDEdit W32 (P2 for B <= 2) under unified FP8 full-vocabulary
+drafting with optional GPU thermal guarding.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics as st
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -26,10 +28,43 @@ sys.path.insert(0, str(HERE))
 
 from batched_engine import BatchedFastDEditDrafter, BatchedFastTarget  # noqa: E402
 
+SUITES = ["gsm8k", "math500", "aime25", "humaneval", "mbpp", "livecodebench", "mt-bench"]
+
 
 def _cuda_time() -> float:
     torch.cuda.synchronize()
     return time.perf_counter()
+
+
+def _query_gpu_temp(phys_gpu: int) -> tuple[float, int, bool]:
+    try:
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                f"--id={phys_gpu}",
+                "--query-gpu=temperature.gpu,clocks.gr,clocks_throttle_reasons.sw_thermal_slowdown",
+                "--format=csv,noheader,nounits",
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        parts = [p.strip() for p in out.split(",")]
+        return float(parts[0]), int(float(parts[1])), parts[2].lower() == "active"
+    except Exception:
+        return 0.0, 0, False
+
+
+def _wait_until_cool(phys_gpu: int, max_temp: float, timeout_s: float = 75.0) -> None:
+    if max_temp <= 0:
+        return
+    t0 = time.time()
+    while True:
+        temp_c, _, throttled = _query_gpu_temp(phys_gpu)
+        if temp_c == 0.0 or (temp_c <= max_temp and not throttled):
+            return
+        if time.time() - t0 >= timeout_s:
+            return
+        time.sleep(2.0)
 
 
 def load_ckpt(ckpt_ref: str, dev: torch.device):
@@ -49,7 +84,6 @@ def run_batched_ar(tg: BatchedFastTarget, prompt_ids: list[torch.Tensor], steps:
         starts.append(prompt_ids[b].shape[1])
         cur[b, 0] = nxt[0]
 
-    # Warmup 2 steps
     for _ in range(2):
         post, _ = tg.verify(cur, starts)
         cur.copy_(post)
@@ -94,7 +128,6 @@ def run_batched_spec(
         starts.append(prompt_ids[b].shape[1])
         anchors[b, 0] = nxt[0]
 
-    # Block 0 (outside timed steady-state warmup, 2 warmup rounds)
     zeros_feat = torch.zeros(B, W, drafter.th_width, dtype=torch.bfloat16, device=dev)
     old_starts = [0] * B
     ctx_lens = [0] * B
@@ -112,12 +145,10 @@ def run_batched_spec(
         return acc, new_anc, old_s, new_s
 
     acc, anchors, old_starts, starts = advance(block_ids, posterior, starts)
-    # 1 more warmup round
     block_ids = drafter.draft_batch(feat, anchors, old_starts, acc, starts)
     posterior, feat = tg.verify(block_ids, starts)
     acc, anchors, old_starts, starts = advance(block_ids, posterior, starts)
 
-    # Timed steady-state rounds until all requests advance >= min_tokens_per_req (or hit max_len margin)
     generated = [0] * B
     all_acc = []
     d_evs, v_evs = [], []
@@ -151,15 +182,56 @@ def run_batched_spec(
     }
 
 
+def load_balanced_prompts(
+    manifest_path: Path,
+    tokenizer,
+    num_prompts: int,
+    dev: torch.device,
+    max_prompt_len: int = 1200,
+) -> list[torch.Tensor]:
+    """Load `num_prompts` prompts interleaved evenly across all 7 suites."""
+    manifest = json.loads(manifest_path.read_text())
+    prompts: list[torch.Tensor] = []
+    k = 0
+    while len(prompts) < num_prompts:
+        for suite in SUITES:
+            if len(prompts) >= num_prompts:
+                break
+            plist = manifest["suites"][suite]["prompts"]
+            p = plist[k % len(plist)]
+            text = tokenizer.apply_chat_template(
+                [{"role": "user", "content": p["turns"][0]}],
+                tokenize=False,
+                add_generation_prompt=True,
+                enable_thinking=False,
+            )
+            ids = tokenizer.encode(text, return_tensors="pt").to(dev)
+            if ids.shape[1] > max_prompt_len:
+                ids = ids[:, :max_prompt_len].contiguous()
+            prompts.append(ids)
+        k += 1
+    return prompts
+
+
 @torch.inference_mode()
 def main() -> None:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Heterogeneous multi-batch benchmark across all 7 suites")
     parser.add_argument("--target", default="Qwen/Qwen3-4B", help="Target HF repo ID or local path")
-    parser.add_argument("--dedit-w32", default="liddlefish/Qwen3-4B-DEdit-800K-W32", help="DEdit W32 HF repo ID or local path")
     parser.add_argument("--dflash-w16", default="liddlefish/Qwen3-4B-DFlash-800K", help="DFlash W16 HF repo ID or local path")
+    parser.add_argument("--dedit-w16", default="liddlefish/Qwen3-4B-DEdit-800K-W16", help="DEdit W16 HF repo ID or local path")
+    parser.add_argument("--dedit-w32", default="liddlefish/Qwen3-4B-DEdit-800K-W32", help="DEdit W32 HF repo ID or local path")
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=REPO / "dedit" / "eval" / "qwen3-4b" / "manifests" / "screen.json",
+    )
+    parser.add_argument("--num-prompts", type=int, default=32, help="Number of balanced 7-suite prompts (divisible by 1,2,4,8,16)")
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 2, 4, 8, 16])
     parser.add_argument("--min-tokens", type=int, default=256)
     parser.add_argument("--max-len", type=int, default=2048)
+    parser.add_argument("--precision", choices=["bf16", "fp8"], default="fp8")
+    parser.add_argument("--phys-gpu", type=int, default=0, help="Physical GPU index for optional thermal guard")
+    parser.add_argument("--max-temp", type=float, default=75.0, help="Cool down below this temp (C) before each config (0=disable)")
     parser.add_argument("--out-json", type=Path, default=HERE / "bench_multibatch.json")
     args = parser.parse_args()
 
@@ -168,71 +240,78 @@ def main() -> None:
     target = AutoModelForCausalLM.from_pretrained(
         args.target, attn_implementation="sdpa", dtype=torch.bfloat16
     ).to(dev).eval()
-    dedit_w32 = load_ckpt(args.dedit_w32, dev)
     dflash_w16 = load_ckpt(args.dflash_w16, dev)
+    dedit_w16 = load_ckpt(args.dedit_w16, dev)
+    dedit_w32 = load_ckpt(args.dedit_w32, dev)
 
-    # Pick 16 diverse long-output prompts from math500, gsm8k, humaneval, livecodebench
-    manifest = json.loads((REPO / "dedit/eval/qwen3-4b/manifests/screen.json").read_text())
-    pool = []
-    for suite in ["math500", "gsm8k", "humaneval", "livecodebench", "aime25", "mbpp", "mt-bench"]:
-        for p in manifest["suites"][suite]["prompts"]:
-            text = tokenizer.apply_chat_template(
-                [{"role": "user", "content": p["turns"][0]}],
-                tokenize=False, add_generation_prompt=True, enable_thinking=False,
-            )
-            ids = tokenizer.encode(text, return_tensors="pt").to(dev)
-            if ids.shape[1] < 600:
-                pool.append(ids)
-            if len(pool) >= max(args.batches):
-                break
-        if len(pool) >= max(args.batches):
-            break
+    all_prompts = load_balanced_prompts(args.manifest, tokenizer, args.num_prompts, dev)
+    results = {
+        "device": torch.cuda.get_device_name(0),
+        "num_prompts": len(all_prompts),
+        "precision": args.precision,
+        "batches": {},
+    }
 
-    results = {"device": torch.cuda.get_device_name(0), "batches": {}}
     for B in args.batches:
-        print(f"\n{'='*96}", flush=True)
-        print(f"HETEROGENEOUS MULTI-BATCH B = {B} (FastGraphedTarget BF16)", flush=True)
-        print(f"{'='*96}", flush=True)
-        b_prompts = pool[:B]
+        if len(all_prompts) % B != 0:
+            raise ValueError(f"--num-prompts ({len(all_prompts)}) must be divisible by batch size B={B}")
+        n_batches = len(all_prompts) // B
+        groups = [all_prompts[i * B : (i + 1) * B] for i in range(n_batches)]
 
         tg = BatchedFastTarget(target, dedit_w32.target_layer_ids, batch_size=B, max_len=args.max_len)
-        for w in [1, 16, 32]:
+        for w in (1, 16, 32):
             tg.capture(w)
 
-        ar = run_batched_ar(tg, b_prompts, steps=args.min_tokens, stop_id=tokenizer.eos_token_id)
-        print(f"Batched AR (w=1): total={ar['total_tok_s']:7.1f} tok/s  per_req={ar['per_req_tok_s']:6.1f} tok/s  step={ar['step_ms']:.2f} ms", flush=True)
+        _wait_until_cool(args.phys_gpu, args.max_temp)
+        _ = run_batched_ar(tg, groups[0], steps=32, stop_id=tokenizer.eos_token_id)
+        ar_runs = [run_batched_ar(tg, grp, steps=args.min_tokens, stop_id=tokenizer.eos_token_id) for grp in groups]
+        ar_tot = st.mean([r["total_tok_s"] for r in ar_runs])
+        ar_step = st.mean([r["step_ms"] for r in ar_runs])
 
-        header = f"{'Method':28s} | {'tau':>5s} | {'Draft':>6s} | {'Verify':>6s} | {'Round':>6s} | {'Tot tok/s':>9s} | {'Req tok/s':>9s} | {'x AR':>5s}"
+        print(f"\n{'='*96}", flush=True)
+        print(f"HETEROGENEOUS MULTI-BATCH B = {B} ({n_batches}x{B}={len(all_prompts)} prompts, {args.precision.upper()}, AR={ar_tot:.1f} tok/s)", flush=True)
+        print(f"{'='*96}", flush=True)
+        header = f"{'Method':20s} | {'tau':>5s} | {'Draft':>6s} | {'Verify':>6s} | {'Tot tok/s':>9s} | {'x AR':>5s} | {'vs DFlash':>9s}"
         print(header)
         print("-" * len(header))
 
-        b_res = {"ar": ar, "cells": {}}
         configs = [
-            ("Fast DFlash W16 BF16 P1", dflash_w16, 16, 1, "bf16", None),
-            ("Fast DFlash W16 FP8  P1", dflash_w16, 16, 1, "fp8",  None),
-            ("FastDEdit W32 BF16   P1", dedit_w32,  32, 1, "bf16", None),
-            ("FastDEdit W32 BF16   P2", dedit_w32,  32, 2, "bf16", None),
-            ("FastDEdit W32 BF16   P3", dedit_w32,  32, 3, "bf16", None),
-            ("FastDEdit W32 FP8    P1", dedit_w32,  32, 1, "fp8",  None),
-            ("FastDEdit W32 FP8    P2", dedit_w32,  32, 2, "fp8",  None),
-            ("FastDEdit W32 FP8    P3", dedit_w32,  32, 3, "fp8",  None),
-            ("FastDEdit W32 FP8+V98K P2", dedit_w32, 32, 2, "fp8", 98304),
-            ("FastDEdit W32 FP8+V98K P3", dedit_w32, 32, 3, "fp8", 98304),
+            ("Fast DFlash W16", dflash_w16, 16, 1),
+            ("FastDEdit W16 P1", dedit_w16, 16, 1),
+            ("FastDEdit W16 P2", dedit_w16, 16, 2),
         ]
-        for label, mdl, W, npass, prec, vsz in configs:
+        if B <= 2:
+            configs.append(("FastDEdit W32 P2", dedit_w32, 32, 2))
+
+        b_res = {"n_batches": n_batches, "ar_total_tok_s": ar_tot, "ar_step_ms": ar_step, "cells": {}}
+        df_tot = None
+        for label, mdl, W, npass in configs:
+            _wait_until_cool(args.phys_gpu, args.max_temp)
             fd = BatchedFastDEditDrafter(
                 mdl, target, batch_size=B, block_size=W, max_len=args.max_len,
-                num_passes=npass, precision=prec, draft_vocab_size=vsz,
-                eos_token_id=tokenizer.eos_token_id,
+                num_passes=npass, precision=args.precision,
             )
-            r = run_batched_spec(fd, tg, b_prompts, args.min_tokens, tokenizer.eos_token_id)
-            x_ar = r["total_tok_s"] / ar["total_tok_s"]
+            _ = run_batched_spec(fd, tg, groups[0], min_tokens_per_req=64, stop_id=tokenizer.eos_token_id)
+            runs = [run_batched_spec(fd, tg, grp, args.min_tokens, tokenizer.eos_token_id) for grp in groups]
+            tot_s = st.mean([r["total_tok_s"] for r in runs])
+            tau = st.mean([r["tau"] for r in runs])
+            dm = st.mean([r["draft_ms"] for r in runs])
+            vm = st.mean([r["verify_ms"] for r in runs])
+            if label == "Fast DFlash W16":
+                df_tot = tot_s
+            vs_df = (tot_s / df_tot - 1.0) * 100.0 if df_tot else 0.0
             print(
-                f"{label:28s} | {r['tau']:5.2f} | {r['draft_ms']:5.2f}m | {r['verify_ms']:5.2f}m | "
-                f"{r['draft_ms']+r['verify_ms']:5.2f}m | {r['total_tok_s']:9.1f} | {r['per_req_tok_s']:9.1f} | {x_ar:5.2f}x",
+                f"{label:20s} | {tau:5.2f} | {dm:5.2f}m | {vm:5.2f}m | {tot_s:9.1f} | {tot_s/ar_tot:4.2f}x | {vs_df:+8.1f}%",
                 flush=True,
             )
-            b_res["cells"][label] = {**r, "speedup_vs_ar": x_ar}
+            b_res["cells"][label] = {
+                "tau": tau,
+                "draft_ms": dm,
+                "verify_ms": vm,
+                "total_tok_s": tot_s,
+                "speedup_vs_ar": tot_s / ar_tot,
+                "vs_dflash_pct": vs_df,
+            }
             del fd
             torch.cuda.empty_cache()
 

@@ -373,6 +373,7 @@ def _gqa_split_kv_stage1(
     BLOCK_N: tl.constexpr,
     NUM_SPLITS: tl.constexpr,
     IS_CAUSAL: tl.constexpr,
+    FIXED_CHUNK: tl.constexpr,
 ):
     h_kv = tl.program_id(0)
     m_tile = tl.program_id(1)
@@ -381,8 +382,11 @@ def _gqa_split_kv_stage1(
     start = tl.load(meta_ptr + 2)
     kv_len = start + W
 
-    chunk = tl.cdiv(kv_len, NUM_SPLITS)
-    chunk = tl.cdiv(chunk, BLOCK_N) * BLOCK_N
+    if FIXED_CHUNK > 0:
+        chunk = FIXED_CHUNK
+    else:
+        chunk = tl.cdiv(kv_len, NUM_SPLITS)
+        chunk = tl.cdiv(chunk, BLOCK_N) * BLOCK_N
     split_start = split_id * chunk
     split_end = tl.minimum(kv_len, split_start + chunk)
 
@@ -501,6 +505,7 @@ def flash_gqa_attn(
     out: torch.Tensor,
     is_causal: bool = False,
     num_splits: int = 16,
+    fixed_chunk: int = 0,
 ) -> torch.Tensor:
     W, HQ, D = q.shape
     HKV = k_cache.shape[1]
@@ -529,6 +534,7 @@ def flash_gqa_attn(
         BLOCK_N=BLOCK_N,
         NUM_SPLITS=num_splits,
         IS_CAUSAL=is_causal,
+        FIXED_CHUNK=fixed_chunk,
         num_warps=4,
         num_stages=2,
     )
@@ -730,8 +736,6 @@ def _split_argmax_stage2(
     part_val_ptr, # [M, NUM_SPLITS] fp32
     part_idx_ptr, # [M, NUM_SPLITS] int32
     out_ptr,      # [M] int64
-    vocab_map_ptr,
-    HAS_MAP: tl.constexpr,
     NUM_SPLITS: tl.constexpr,
 ):
     row = tl.program_id(0)
@@ -742,8 +746,6 @@ def _split_argmax_stage2(
     max_v = tl.max(vals, axis=0)
     is_max = vals == max_v
     best_i = tl.min(tl.where(is_max, idxs, 2147483647), axis=0)
-    if HAS_MAP:
-        best_i = tl.load(vocab_map_ptr + best_i)
     tl.store(out_ptr + row, best_i.to(tl.int64))
 
 
@@ -752,7 +754,6 @@ def fast_argmax_2d(
     part_val: torch.Tensor,
     part_idx: torch.Tensor,
     out: torch.Tensor,
-    vocab_map: Optional[torch.Tensor] = None,
     num_splits: int = 8,
 ) -> torch.Tensor:
     M, V = logits.shape
@@ -763,8 +764,6 @@ def fast_argmax_2d(
         part_val,
         part_idx,
         out,
-        vocab_map if vocab_map is not None else out,
-        HAS_MAP=vocab_map is not None,
         NUM_SPLITS=num_splits,
         num_warps=1,
     )

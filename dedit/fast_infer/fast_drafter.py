@@ -1,4 +1,4 @@
-"""Single-CUDA-Graph optimized DEdit drafter (BF16 exact & Hopper FP8 lossless).
+"""Single-CUDA-Graph optimized DEdit drafter (BF16 & Hopper FP8, full vocabulary).
 
 Key kernel-level optimizations over baseline GraphedMultiPass:
 1. Cross-pass Context KV reuse: fc(target_hidden), hidden_norm, and context K/V
@@ -10,9 +10,8 @@ Key kernel-level optimizations over baseline GraphedMultiPass:
 4. Fused QK-RMSNorm + RoPE + KV-cache scatter Triton kernels (Pass 1 & Edit).
 5. Fused QKV / Gate+Up projections + fused Add+RMSNorm+FP8Quant &
    SiLU+Mul+FP8Quant Triton kernels (eliminating 16 quant launches/pass in FP8).
-6. Split-V parallel Triton argmax saturating all H100 SMs (with optional
-   lossless draft vocab shortlist, keeping eos_token_id pinned and exact full
-   BF16 target verification).
+6. Split-V parallel Triton argmax saturating all H100 SMs over the full
+   target vocabulary (language-agnostic, verified in BF16 by the target model).
 7. Single static CUDA Graph covering ALL context widths (1..W) and ALL sequence
    lengths (1..max_len) with zero bucketing and zero host allocations.
 """
@@ -26,18 +25,32 @@ import sgl_kernel
 import torch
 import torch.nn.functional as F
 
-from kernels import (
-    FastLinear,
-    fast_argmax_2d,
-    flash_gqa_attn,
-    fused_add_rmsnorm_fp8_quant,
-    fused_rmsnorm_fp8_quant,
-    fused_silu_mul_fp8_quant,
-    k_norm_rope_scatter_prefill,
-    precompute_cos_sin,
-    qk_norm_rope_scatter_edit,
-    qk_norm_rope_scatter_pass1,
-)
+try:
+    from .kernels import (
+        FastLinear,
+        fast_argmax_2d,
+        flash_gqa_attn,
+        fused_add_rmsnorm_fp8_quant,
+        fused_rmsnorm_fp8_quant,
+        fused_silu_mul_fp8_quant,
+        k_norm_rope_scatter_prefill,
+        precompute_cos_sin,
+        qk_norm_rope_scatter_edit,
+        qk_norm_rope_scatter_pass1,
+    )
+except ImportError:
+    from kernels import (
+        FastLinear,
+        fast_argmax_2d,
+        flash_gqa_attn,
+        fused_add_rmsnorm_fp8_quant,
+        fused_rmsnorm_fp8_quant,
+        fused_silu_mul_fp8_quant,
+        k_norm_rope_scatter_prefill,
+        precompute_cos_sin,
+        qk_norm_rope_scatter_edit,
+        qk_norm_rope_scatter_pass1,
+    )
 
 
 @dataclass
@@ -65,9 +78,8 @@ class FastDEditDrafter:
         num_passes: int = 3,
         precision: str = "bf16",
         lm_head_precision: Optional[str] = None,
-        draft_vocab_size: Optional[int] = None,
-        eos_token_id: Optional[int] = None,
         num_kv_splits: int = 16,
+        reuse_ctx_kv: bool = True,
     ) -> None:
         if num_passes < 1:
             raise ValueError("num_passes must be >= 1")
@@ -81,6 +93,7 @@ class FastDEditDrafter:
         self.precision = precision
         self.lm_head_precision = lm_prec
         self.num_kv_splits = int(num_kv_splits)
+        self.reuse_ctx_kv = bool(reuse_ctx_kv)
         self.mask_token_id = int(draft_model.mask_token_id)
         self.target_layer_ids = [int(x) for x in draft_model.target_layer_ids]
 
@@ -100,27 +113,11 @@ class FastDEditDrafter:
         self.dev = dev
         self.dtype = torch.bfloat16
 
-        # Shared embeddings and (optionally frequency-shortlisted) lm_head
+        # Shared embeddings and full-vocabulary lm_head
         self.embed_weight = target_model.model.embed_tokens.weight.detach().contiguous()
         full_lm_w = target_model.lm_head.weight.detach()
-        full_vocab = full_lm_w.shape[0]
-        if draft_vocab_size is not None and draft_vocab_size < full_vocab:
-            v_sz = int(draft_vocab_size)
-            eos_id = int(eos_token_id) if eos_token_id is not None else int(getattr(target_model.config, "eos_token_id", 151645))
-            if eos_id >= v_sz:
-                # Keep [0 .. v_sz - 2] plus eos_id in the last slot (aligned to v_sz!)
-                idx_list = list(range(v_sz - 1)) + [eos_id]
-                self.vocab_map: Optional[torch.Tensor] = torch.tensor(idx_list, dtype=torch.int32, device=dev)
-                lm_w = full_lm_w[self.vocab_map.long()].contiguous()
-            else:
-                self.vocab_map = None
-                lm_w = full_lm_w[:v_sz].contiguous()
-            self.draft_vocab_size = v_sz
-        else:
-            self.vocab_map = None
-            lm_w = full_lm_w
-            self.draft_vocab_size = full_vocab
-        self.lm_head = FastLinear(lm_w, precision=lm_prec)
+        self.vocab_size = int(full_lm_w.shape[0])
+        self.lm_head = FastLinear(full_lm_w, precision=lm_prec)
 
         # Context feature projection & final norm
         self.fc = FastLinear(draft_model.fc.weight, precision=precision)
@@ -255,7 +252,7 @@ class FastDEditDrafter:
         logits = self.lm_head(x_norm[1:])
         return fast_argmax_2d(
             logits, self._arg_val, self._arg_idx, self._preds_buf,
-            vocab_map=self.vocab_map, num_splits=self._arg_splits,
+            num_splits=self._arg_splits,
         )
 
     def _run_pass_layers_fp8(self, block_ids: torch.Tensor, is_pass1: bool, th_q=None, th_s=None) -> torch.Tensor:
@@ -309,7 +306,7 @@ class FastDEditDrafter:
                 logits = self.lm_head(mlp_out[1:])
                 return fast_argmax_2d(
                     logits, self._arg_val, self._arg_idx, self._preds_buf,
-                    vocab_map=self.vocab_map, num_splits=self._arg_splits,
+                    num_splits=self._arg_splits,
                 )
             # Single fused kernel: residual += mlp_out; next_norm (or final_norm) -> FP8!
             fused_add_rmsnorm_fp8_quant(
@@ -320,11 +317,11 @@ class FastDEditDrafter:
         logits = self.lm_head.forward_quantized(self._fp8_h_q[1:], self._fp8_h_s[1:])
         return fast_argmax_2d(
             logits, self._arg_val, self._arg_idx, self._preds_buf,
-            vocab_map=self.vocab_map, num_splits=self._arg_splits,
+            num_splits=self._arg_splits,
         )
 
     def _graph_body(self) -> None:
-        # 1. Compute fc(feat) + hidden_norm ONCE for all passes
+        # 1. Compute fc(feat) + hidden_norm ONCE if reuse_ctx_kv=True, else per pass (ablation)
         if self.precision == "fp8":
             th_raw = self.fc(self.feat_buf, self._fp8_fc_q, self._fp8_fc_s)
             fused_rmsnorm_fp8_quant(th_raw, self.hidden_norm_w, self._fp8_th_q, self._fp8_th_s, self.eps)
@@ -333,7 +330,12 @@ class FastDEditDrafter:
             preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=True, th_q=self._fp8_th_q, th_s=self._fp8_th_s)
             for _ in range(1, self.num_passes):
                 self.block_buf[1:].copy_(preds)
-                preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=False)
+                if self.reuse_ctx_kv:
+                    preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=False)
+                else:
+                    th_raw = self.fc(self.feat_buf, self._fp8_fc_q, self._fp8_fc_s)
+                    fused_rmsnorm_fp8_quant(th_raw, self.hidden_norm_w, self._fp8_th_q, self._fp8_th_s, self.eps)
+                    preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=True, th_q=self._fp8_th_q, th_s=self._fp8_th_s)
         else:
             th_raw = self.fc(self.feat_buf)
             sgl_kernel.rmsnorm(th_raw, self.hidden_norm_w, self.eps, out=self._th_norm)
@@ -342,11 +344,17 @@ class FastDEditDrafter:
             preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=True, th_norm=self._th_norm)
             for _ in range(1, self.num_passes):
                 self.block_buf[1:].copy_(preds)
-                preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=False)
+                if self.reuse_ctx_kv:
+                    preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=False)
+                else:
+                    th_raw = self.fc(self.feat_buf)
+                    sgl_kernel.rmsnorm(th_raw, self.hidden_norm_w, self.eps, out=self._th_norm)
+                    preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=True, th_norm=self._th_norm)
 
         self.out_block_buf[0, :1].copy_(self.anchor_buf)
         self.out_block_buf[0, 1:].copy_(preds)
 
+    @torch.inference_mode()
     def _capture_graph(self) -> None:
         self.meta_gpu[0] = 0
         self.meta_gpu[1] = 1
@@ -435,7 +443,7 @@ class FastDEditDrafter:
         logits = self.lm_head(x_norm[1:])
         preds = fast_argmax_2d(
             logits, self._arg_val, self._arg_idx, self._preds_buf,
-            vocab_map=self.vocab_map, num_splits=self._arg_splits,
+            num_splits=self._arg_splits,
         )
         self.out_block_buf[0, :1].copy_(self.anchor_buf)
         self.out_block_buf[0, 1:].copy_(preds)
