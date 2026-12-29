@@ -563,17 +563,19 @@ def main() -> None:
         if dom_drafter is not None:
             _ = run_fast_domino_prompt(dom_drafter, tg, prompts[0][1], 64, stop_ids)
 
-        ar_dec, ar_e2e = [], []
+        ar_dec, ar_e2e, ar_mac = [], [], []
+        ar_outs: list[list[int]] = []
         stats = {
-            lbl: {"dec": [], "e2e": [], "draft_ms": [], "verify_ms": [], "tau": 0.0, "outs": None, "W": W}
+            lbl: {"dec": [], "e2e": [], "mac": [], "draft_ms": [], "verify_ms": [], "tau": 0.0, "outs": None, "W": W}
             for lbl, _, W, _, _ in specs
         }
         if dom_drafter is not None:
-            stats["FastDomino W16 (BF16)"] = {"dec": [], "e2e": [], "draft_ms": [], "verify_ms": [], "tau": 0.0, "outs": None, "W": 17}
+            stats["FastDomino W16 (BF16)"] = {"dec": [], "e2e": [], "mac": [], "draft_ms": [], "verify_ms": [], "tau": 0.0, "outs": None, "W": 17}
 
         for rep in range(args.repeats):
             _wait_cool(args.phys_gpu, guard_temp)
             tot_tok, tot_e2e, tot_dec = 0, 0.0, 0.0
+            ar_runs = []
             for _, ids in prompts:
                 torch.cuda.synchronize()
                 t0 = time.perf_counter()
@@ -582,8 +584,12 @@ def main() -> None:
                 tot_e2e += time.perf_counter() - t0
                 tot_dec += r.decode_time_s
                 tot_tok += r.num_output_tokens
+                ar_runs.append(r)
+                if rep == 0:
+                    ar_outs.append(r.output_ids[0, r.num_input_tokens:].tolist())
             ar_dec.append(tot_tok / tot_dec)
             ar_e2e.append(tot_tok / tot_e2e)
+            ar_mac.append(1.0 / st.mean([st.mean([ar_runs[i].time_per_output_token for i, (su, _) in enumerate(prompts) if su == suit]) for suit in SUITES]))
 
             if dom_drafter is not None:
                 _wait_cool(args.phys_gpu, guard_temp)
@@ -592,6 +598,7 @@ def main() -> None:
                 tot_tok = sum(r["n_out"] for r in runs)
                 s["dec"].append(tot_tok / sum(r["dec_s"] for r in runs))
                 s["e2e"].append(tot_tok / sum(r["e2e_s"] for r in runs))
+                s["mac"].append(1.0 / st.mean([st.mean([runs[i]["dec_s"] / runs[i]["n_out"] for i, (su, _) in enumerate(prompts) if su == suit]) for suit in SUITES]))
                 s["draft_ms"].append(st.mean([r["draft_ms"] for r in runs]))
                 s["verify_ms"].append(st.mean([r["verify_ms"] for r in runs]))
                 s["tau"] = st.mean([st.mean([runs[i]["tau"] for i, (su, _) in enumerate(prompts) if su == suit]) for suit in SUITES])
@@ -617,6 +624,7 @@ def main() -> None:
                 s = stats[lbl]
                 s["dec"].append(tot_tok / tot_dec)
                 s["e2e"].append(tot_tok / tot_e2e)
+                s["mac"].append(1.0 / st.mean([st.mean([runs[i].time_per_output_token for i, (su, _) in enumerate(prompts) if su == suit]) for suit in SUITES]))
                 s["draft_ms"].append(st.mean([st.mean(r.draft_ms) for r in runs if r.draft_ms]))
                 s["verify_ms"].append(st.mean([st.mean(r.verify_ms) for r in runs if r.verify_ms]))
                 s["tau"] = st.mean([st.mean([st.mean(runs[i].acceptance_lengths) for i, (su, _) in enumerate(prompts) if su == suit]) for suit in SUITES])
@@ -625,12 +633,18 @@ def main() -> None:
 
         ar_dec_m, ar_dec_ci = ci95(ar_dec)
         ar_e2e_m, ar_e2e_ci = ci95(ar_e2e)
-        print(f"\n=== BACKEND: {backend} (n={len(prompts)}, {args.repeats} repeats, AR={ar_dec_m:.1f}±{ar_dec_ci:.1f} Dec / {ar_e2e_m:.1f}±{ar_e2e_ci:.1f} E2E) ===", flush=True)
-        print(f"{'Method':26s} | {'tau':>5s} | {'Draft':>6s} | {'Verify':>6s} | {'Dec (95% CI)':>15s} | {'E2E (95% CI)':>15s} | {'x AR':>5s} | {'Par':>5s}")
-        print("-" * 106)
+        ar_mac_m, ar_mac_ci = ci95(ar_mac)
+        print(f"\n=== BACKEND: {backend} (n={len(prompts)}, {args.repeats} repeats, AR={ar_mac_m:.1f}±{ar_mac_ci:.1f} MacDec / {ar_dec_m:.1f}±{ar_dec_ci:.1f} Dec / {ar_e2e_m:.1f}±{ar_e2e_ci:.1f} E2E) ===", flush=True)
+        print(f"{'Method':26s} | {'tau':>5s} | {'Draft':>6s} | {'Verify':>6s} | {'MacDec (95% CI)':>15s} | {'Dec (95% CI)':>15s} | {'E2E (95% CI)':>15s} | {'SameW':>5s} | {'ARPar':>5s}")
+        print("-" * 124)
 
         same_w_ref: dict[int, list[list[int]]] = {}
-        b_out = {"ar_dec": ar_dec_m, "ar_dec_ci95": ar_dec_ci, "ar_e2e": ar_e2e_m, "ar_e2e_ci95": ar_e2e_ci, "cells": {}}
+        b_out = {
+            "ar_mac_dec": ar_mac_m, "ar_mac_dec_ci95": ar_mac_ci,
+            "ar_dec": ar_dec_m, "ar_dec_ci95": ar_dec_ci,
+            "ar_e2e": ar_e2e_m, "ar_e2e_ci95": ar_e2e_ci,
+            "cells": {},
+        }
         ordered_labels = (["FastDomino W16 (BF16)"] if dom_drafter is not None else []) + [lbl for lbl, *_ in specs]
         for lbl in ordered_labels:
             s = stats[lbl]
@@ -638,24 +652,31 @@ def main() -> None:
             if W not in same_w_ref:
                 same_w_ref[W] = s["outs"]
             par = sum(s["outs"][i] == same_w_ref[W][i] for i in range(len(prompts)))
+            ar_par = sum(s["outs"][i] == ar_outs[i] for i in range(len(prompts)))
             dm, vm = st.mean(s["draft_ms"]), st.mean(s["verify_ms"])
+            mac_m, mac_ci = ci95(s["mac"])
             dec_m, dec_ci = ci95(s["dec"])
             e2e_m, e2e_ci = ci95(s["e2e"])
             print(
                 f"{lbl:26s} | {s['tau']:5.2f} | {dm:5.2f}m | {vm:5.2f}m | "
-                f"{dec_m:7.1f} ± {dec_ci:5.1f} | {e2e_m:7.1f} ± {e2e_ci:5.1f} | {dec_m/ar_dec_m:4.2f}x | {par:2d}/{len(prompts)}",
+                f"{mac_m:7.1f} ± {mac_ci:5.1f} | {dec_m:7.1f} ± {dec_ci:5.1f} | {e2e_m:7.1f} ± {e2e_ci:5.1f} | "
+                f"{par:2d}/{len(prompts)} | {ar_par:2d}/{len(prompts)}",
                 flush=True,
             )
             b_out["cells"][lbl] = {
                 "tau": s["tau"],
                 "draft_ms": dm,
                 "verify_ms": vm,
+                "macro_dec_tok_s": mac_m,
+                "macro_dec_ci95": mac_ci,
                 "dec_tok_s": dec_m,
                 "dec_ci95": dec_ci,
                 "e2e_tok_s": e2e_m,
                 "e2e_ci95": e2e_ci,
-                "speedup_vs_ar": dec_m / ar_dec_m,
+                "speedup_vs_ar_macro": mac_m / ar_mac_m,
+                "speedup_vs_ar_pooled": dec_m / ar_dec_m,
                 "same_width_parity": f"{par}/{len(prompts)}",
+                "ar_parity": f"{ar_par}/{len(prompts)}",
             }
 
         all_results["backends"][backend] = b_out

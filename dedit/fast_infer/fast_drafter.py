@@ -1,4 +1,4 @@
-"""Single-CUDA-Graph optimized DEdit drafter (BF16 exact & Hopper FP8 lossless).
+"""Single-CUDA-Graph optimized DEdit drafter (BF16 & Hopper FP8, full vocabulary).
 
 Key kernel-level optimizations over baseline GraphedMultiPass:
 1. Cross-pass Context KV reuse: fc(target_hidden), hidden_norm, and context K/V
@@ -11,7 +11,7 @@ Key kernel-level optimizations over baseline GraphedMultiPass:
 5. Fused QKV / Gate+Up projections + fused Add+RMSNorm+FP8Quant &
    SiLU+Mul+FP8Quant Triton kernels (eliminating 16 quant launches/pass in FP8).
 6. Split-V parallel Triton argmax saturating all H100 SMs over the full
-   target vocabulary (100% language-agnostic, lossless BF16 target verification).
+   target vocabulary (language-agnostic, verified in BF16 by the target model).
 7. Single static CUDA Graph covering ALL context widths (1..W) and ALL sequence
    lengths (1..max_len) with zero bucketing and zero host allocations.
 """

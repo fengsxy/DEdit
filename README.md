@@ -101,20 +101,20 @@ In the tables, AR is autoregressive decoding with the target alone, and $\tau$ i
 
 ### Single Request
 
-This test uses Qwen3-4B with the default Hugging Face target and 28 prompts.
+This test uses Qwen3-4B with the default Hugging Face target and 28 prompts (up to 512 new tokens), averaged equally across the 7 suites (`1 / mean_suite(TPOT)`, matching the paper aggregation). At a fixed block size and target, all configurations produce identical outputs on all 28 prompts; compared with `w=1` AR, exact token-by-token match is 15/28 on the default target and 8/28 on the optimized target due to BF16 GEMM vs. GEMV rounding.
 
 | Method | $\tau$ | Draft (ms) | Throughput (tok/s) | Speedup vs AR |
 | --- | ---: | ---: | ---: | ---: |
-| AR | 1.00 | — | 118.3 | 1.00× |
-| DEdit W32 P3, original engine | **7.57** | 10.42 | 346.9 | 2.93× |
-| FastDomino W16 | 6.27 | 1.91 | 547.9 | 4.63× |
-| Fast DFlash W16 | 5.87 | **0.64** | 564.5 | 4.77× |
-| FastDEdit W16 P2 | 6.54 | 1.20 | 596.7 | 5.04× |
-| FastDEdit W32 P3 | 7.48 | 1.76 | **615.9** | **5.21×** |
+| AR | 1.00 | — | 122.3 | 1.00× |
+| DEdit W32 P3, original engine | **7.57** | 10.42 | 346.9 | 2.84× |
+| FastDomino W16 | 6.27 | 1.91 | 516.3 | 4.22× |
+| Fast DFlash W16 | 5.87 | **0.64** | 541.0 | 4.42× |
+| FastDEdit W16 P2 | 6.54 | 1.20 | 562.2 | 4.60× |
+| FastDEdit W32 P3 | 7.48 | 1.76 | **567.2** | **4.64×** |
 
 ### Multiple Requests
 
-This test batches `B` different prompts on Qwen3-4B. It uses the optional optimized target, which is faster than the default one, so its absolute numbers are not comparable with the table above. Throughput is in tok/s, summed over the batch.
+This test batches `B` different prompts on Qwen3-4B (single thermal-guarded run). It uses the optional optimized target, which is faster than the default one, so its absolute numbers are not comparable with the table above. Throughput is in tok/s, summed over the batch.
 
 | `B` | FastDEdit setting | $\tau$, Fast DFlash W16 | $\tau$, FastDEdit | AR | Fast DFlash W16 | FastDEdit | vs AR | vs Fast DFlash |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -124,7 +124,7 @@ This test batches `B` different prompts on Qwen3-4B. It uses the optional optimi
 | 8 | W16 P2 | 5.65 | **6.30** | 2,049.3 | **6,847.1** | 6,744.2 | 3.29× | -1.5% |
 | 16 | W16 P1 | **5.60** | 5.53 | 3,779.6 | **8,825.5** | 8,782.5 | 2.32× | -0.5% |
 
-Editing raises throughput over Fast DFlash for batches of up to 4 requests. At 8 and 16, Fast DFlash is slightly faster.
+In this single pass, editing raises throughput by 2–3% over Fast DFlash for `B = 1..4` (within typical run-to-run variance), while Fast DFlash is slightly faster at `B = 8` and `16`.
 
 The [`FastDEdit` documentation](dedit/fast_infer/README.md) has Qwen3-8B results, a kernel ablation, repeated runs with confidence intervals, and an SGLang baseline.
 

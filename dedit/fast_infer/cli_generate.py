@@ -55,7 +55,7 @@ def main() -> None:
         default="standard",
         help="Target verifier backend: 'standard' (default unmodified HF target + CUDA Graph, drafter-only acceleration) or 'fast' (fused Triton target).",
     )
-    parser.add_argument("--compare-ar", action="store_true", help="Also run target-only AR baseline and verify lossless speedup")
+    parser.add_argument("--compare-ar", action="store_true", help="Also run target-only AR baseline and report speedup")
     parser.add_argument("--enable-thinking", action="store_true", help="Enable Qwen3 thinking mode in chat template")
     args = parser.parse_args()
 

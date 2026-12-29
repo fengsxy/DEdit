@@ -66,22 +66,24 @@ Most of the speedup comes from the fused kernels and FP8, which help DFlash as w
 
 We measure on one H100 NVL with prompts from GSM8K, MATH-500, AIME25, HumanEval, MBPP, LiveCodeBench, and MT-Bench. Decoding is greedy with thinking disabled. `FastDEdit`, Fast DFlash, and FastDomino share the same optimized kernels, and both drafter and target run under CUDA Graphs.
 
-The single-request tests use 28 prompts with up to 512 new tokens. On every prompt, each configuration produced the same output as the reference run with the same block size.
+The single-request tests use 28 prompts with up to 512 new tokens. At a fixed block size and target, every `FastDEdit` and Fast DFlash setting gave the same output on all 28 prompts. On Qwen3-4B, these outputs also match AR token for token on 15 prompts with the default target and 8 with the optimized target (due to BF16 GEMM vs. GEMV rounding on near-tied logits).
 
 ### Default Target
 
-**Qwen3-4B.** Results are means over 5 repeats where a 95% confidence interval is shown.
+Both tables below average equally across the 7 suites (`1 / mean_suite(TPOT)`, matching the paper aggregation).
+
+**Qwen3-4B.**
 
 | Method | $\tau$ | Draft (ms) | Throughput (tok/s) | vs AR | vs Fast DFlash |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| AR | 1.00 | — | 118.3 ± 0.0 | 1.00× | — |
-| DEdit W32 P3, original engine | **7.57** | 10.42 | 346.9 | 2.93× | -38.6% |
-| FastDomino W16 | 6.27 | 1.91 | 547.9 | 4.63× | -2.9% |
-| Fast DFlash W16 | 5.87 | **0.64** | 564.6 ± 0.1 | 4.77× | 0.0% |
-| FastDEdit W16 P2 | 6.54 | 1.20 | 597.7 ± 0.0 | 5.05× | +5.9% |
-| FastDEdit W32 P1 | 5.83 | 0.66 | 550.8 ± 0.1 | 4.66× | -2.4% |
-| FastDEdit W32 P2 | 6.95 | 1.21 | 610.4 ± 0.1 | 5.16× | +8.1% |
-| FastDEdit W32 P3 | 7.48 | 1.76 | **616.9 ± 0.1** | **5.21×** | **+9.3%** |
+| AR | 1.00 | — | 122.3 | 1.00× | — |
+| DEdit W32 P3, original engine | **7.57** | 10.42 | 346.9 | 2.84× | -35.9% |
+| FastDomino W16 | 6.27 | 1.91 | 516.3 | 4.22× | -4.6% |
+| Fast DFlash W16 | 5.87 | **0.64** | 541.0 | 4.42× | 0.0% |
+| FastDEdit W16 P2 | 6.54 | 1.20 | 562.2 | 4.60× | +3.9% |
+| FastDEdit W32 P1 | 5.83 | 0.66 | 522.0 | 4.27× | -3.5% |
+| FastDEdit W32 P2 | 6.95 | 1.21 | 562.6 | 4.60× | +4.0% |
+| FastDEdit W32 P3 | 7.48 | 1.76 | **567.2** | **4.64×** | **+4.8%** |
 
 **Qwen3-8B.** AR decodes at 98.0 tok/s.
 
@@ -94,7 +96,7 @@ The single-request tests use 28 prompts with up to 512 new tokens. On every prom
 
 ### Optimized Target
 
-The optimized target verifies a block in 4.05 ms on Qwen3-4B and 6.34 ms on Qwen3-8B. A faster target leaves less room for extra drafter passes, so the gap to Fast DFlash narrows. With FP8 drafting, `FastDEdit` W32 P2 is 3.2% faster on Qwen3-4B and 0.6% faster on Qwen3-8B.
+The optimized target verifies a block in 4.05 ms on Qwen3-4B and 6.34 ms on Qwen3-8B. A faster target leaves less room for extra drafter passes, so the gap to Fast DFlash narrows. Tables below report pooled throughput (`total tokens / total time`). With FP8 drafting, `FastDEdit` W32 P2 is 3.2% faster on Qwen3-4B and 0.6% faster on Qwen3-8B on pooled throughput (and -0.7% on 4B / +3.2% on 8B under equal-suite averaging).
 
 Decoding throughput, in tok/s:
 
@@ -130,7 +132,7 @@ This is the end-to-end throughput of SGLang 0.5.9 on Qwen3-4B without speculativ
 
 ### Multiple Requests
 
-This test batches `B` different prompts on Qwen3-4B with the optimized target and FP8 drafting. Throughput is in tok/s, summed over the batch.
+This test batches `B` different prompts on Qwen3-4B with the optimized target and FP8 drafting (single thermal-guarded run). Throughput is in tok/s, summed over the batch.
 
 | `B` | FastDEdit setting | $\tau$, Fast DFlash W16 | $\tau$, FastDEdit | AR | Fast DFlash W16 | FastDEdit | vs AR | vs Fast DFlash |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -140,7 +142,7 @@ This test batches `B` different prompts on Qwen3-4B with the optimized target an
 | 8 | W16 P2 | 5.65 | **6.30** | 2,049.3 | **6,847.1** | 6,744.2 | 3.29× | -1.5% |
 | 16 | W16 P1 | **5.60** | 5.53 | 3,779.6 | **8,825.5** | 8,782.5 | 2.32× | -0.5% |
 
-Editing raises throughput over Fast DFlash for batches of up to 4 requests. At 8 and 16, Fast DFlash is slightly faster.
+In this single run, editing raises throughput by 2–3% over Fast DFlash for `B = 1..4` (within run-to-run variance across earlier runs), while Fast DFlash is slightly faster at `B = 8` and `16`.
 
 ## Files
 
