@@ -11,8 +11,6 @@
   <img src="docs/assets/dedit_overview.png" width="100%" alt="DEdit drafts a token block, edits it in two parallel passes, and verifies it once with the frozen target model. The accepted prefix grows from 8 to 18 to 30 of 31 tokens.">
 </p>
 
-*A recorded W32 example, showing proposal slots 8–20 of 31. Blue lines come from later tokens and gray lines from earlier ones. "Accepted" counts the leading tokens that match the target after each pass. The [method diagram](dedit/artifacts/paper_figures/generated/DEdit_Method_Overview_v3.png) also covers training.*
-
 ## Supported Models
 
 The main DEdit models are listed below. W16 and W32 are the block sizes: 16 or 32 tokens. The [checkpoint index](dedit/checkpoints/README.md) also covers the DFlash, Domino, and DSpark baselines and the 100K ablations.
