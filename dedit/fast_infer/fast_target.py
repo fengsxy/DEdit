@@ -19,7 +19,6 @@ try:
     from .kernels import (
         FastLinear,
         flash_gqa_attn,
-        k_norm_rope_scatter_prefill,
         precompute_cos_sin,
         qk_norm_rope_scatter_edit,
     )
@@ -27,7 +26,6 @@ except ImportError:
     from kernels import (
         FastLinear,
         flash_gqa_attn,
-        k_norm_rope_scatter_prefill,
         precompute_cos_sin,
         qk_norm_rope_scatter_edit,
     )
@@ -69,7 +67,9 @@ class FastGraphedTarget:
         self.intermediate_size = int(cfg.intermediate_size)
         self.num_q_heads = int(cfg.num_attention_heads)
         self.num_kv_heads = int(cfg.num_key_value_heads)
-        self.head_dim = int(getattr(cfg, "head_dim", cfg.hidden_size // cfg.num_attention_heads))
+        self.head_dim = int(
+            getattr(cfg, "head_dim", cfg.hidden_size // cfg.num_attention_heads)
+        )
         self.kv_groups = self.num_q_heads // self.num_kv_heads
         self.eps = float(cfg.rms_norm_eps)
         self.rope_theta = float(getattr(cfg, "rope_theta", 1_000_000.0))
@@ -104,13 +104,19 @@ class FastGraphedTarget:
                 )
             )
 
-        self.cos, self.sin = precompute_cos_sin(max_len, self.head_dim, self.rope_theta, dev)
+        self.cos, self.sin = precompute_cos_sin(
+            max_len, self.head_dim, self.rope_theta, dev
+        )
         self.k_cache = [
-            torch.zeros(max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev)
+            torch.zeros(
+                max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev
+            )
             for _ in range(self.num_layers)
         ]
         self.v_cache = [
-            torch.zeros(max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev)
+            torch.zeros(
+                max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev
+            )
             for _ in range(self.num_layers)
         ]
         self._meta_gpu = torch.zeros(3, dtype=torch.int32, device=dev)
@@ -137,7 +143,9 @@ class FastGraphedTarget:
 
         residual = F.embedding(ids, self.embed_weight)
         x_norm = sgl_kernel.rmsnorm(residual, self.layers[0].input_norm_w, self.eps)
-        feat_out = torch.empty((1, n_in, self.th_width), dtype=self.dtype, device=self.dev)
+        feat_out = torch.empty(
+            (1, n_in, self.th_width), dtype=self.dtype, device=self.dev
+        )
 
         pos = torch.arange(n_in, device=self.dev)
         cos_p = self.cos[pos].unsqueeze(1)  # [n_in, 1, D//2]
@@ -150,23 +158,41 @@ class FastGraphedTarget:
             v_raw = qkv[:, (HQ + HKV) * D :].view(n_in, HKV, D)
 
             # QK-RMSNorm
-            q_n = sgl_kernel.rmsnorm(q_raw.reshape(-1, D), layer.q_norm_w, self.eps).view(n_in, HQ, D)
-            k_n = sgl_kernel.rmsnorm(k_raw.reshape(-1, D), layer.k_norm_w, self.eps).view(n_in, HKV, D)
+            q_n = sgl_kernel.rmsnorm(
+                q_raw.reshape(-1, D), layer.q_norm_w, self.eps
+            ).view(n_in, HQ, D)
+            k_n = sgl_kernel.rmsnorm(
+                k_raw.reshape(-1, D), layer.k_norm_w, self.eps
+            ).view(n_in, HKV, D)
 
             # NeoX RoPE
             q1, q2 = q_n[..., : D // 2].float(), q_n[..., D // 2 :].float()
-            q_rot = torch.cat([q1 * cos_p - q2 * sin_p, q2 * cos_p + q1 * sin_p], dim=-1).to(self.dtype)
+            q_rot = torch.cat(
+                [q1 * cos_p - q2 * sin_p, q2 * cos_p + q1 * sin_p], dim=-1
+            ).to(self.dtype)
             k1, k2 = k_n[..., : D // 2].float(), k_n[..., D // 2 :].float()
-            k_rot = torch.cat([k1 * cos_p - k2 * sin_p, k2 * cos_p + k1 * sin_p], dim=-1).to(self.dtype)
+            k_rot = torch.cat(
+                [k1 * cos_p - k2 * sin_p, k2 * cos_p + k1 * sin_p], dim=-1
+            ).to(self.dtype)
 
             self.k_cache[idx][:n_in].copy_(k_rot)
             self.v_cache[idx][:n_in].copy_(v_raw)
 
             # Causal SDPA (FlashAttention/cuDNN backend, no explicit mask)
             q_sdpa = q_rot.transpose(0, 1).unsqueeze(0)  # [1, HQ, n_in, D]
-            k_sdpa = k_rot.transpose(0, 1).unsqueeze(0).repeat_interleave(self.kv_groups, dim=1)
-            v_sdpa = v_raw.transpose(0, 1).unsqueeze(0).repeat_interleave(self.kv_groups, dim=1)
-            attn_out = F.scaled_dot_product_attention(q_sdpa, k_sdpa, v_sdpa, is_causal=True)
+            k_sdpa = (
+                k_rot.transpose(0, 1)
+                .unsqueeze(0)
+                .repeat_interleave(self.kv_groups, dim=1)
+            )
+            v_sdpa = (
+                v_raw.transpose(0, 1)
+                .unsqueeze(0)
+                .repeat_interleave(self.kv_groups, dim=1)
+            )
+            attn_out = F.scaled_dot_product_attention(
+                q_sdpa, k_sdpa, v_sdpa, is_causal=True
+            )
             attn_out = attn_out.squeeze(0).transpose(0, 1).reshape(n_in, HQ * D)
 
             o_out = layer.o_proj(attn_out)
@@ -259,17 +285,30 @@ class FastGraphedTarget:
             "post": torch.zeros(1, w, dtype=torch.long, device=dev),
             "feat": torch.zeros(1, w, self.th_width, dtype=self.dtype, device=dev),
             "x_norm": torch.empty(w, self.hidden_size, dtype=self.dtype, device=dev),
-            "q_buf": torch.empty(w, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev),
-            "attn_out": torch.empty(w, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev),
+            "q_buf": torch.empty(
+                w, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev
+            ),
+            "attn_out": torch.empty(
+                w, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev
+            ),
             "mid_o": torch.empty(
-                self.num_kv_heads, self.num_kv_splits, w * self.kv_groups, self.head_dim,
-                dtype=torch.float32, device=dev,
+                self.num_kv_heads,
+                self.num_kv_splits,
+                w * self.kv_groups,
+                self.head_dim,
+                dtype=torch.float32,
+                device=dev,
             ),
             "mid_lse": torch.empty(
-                self.num_kv_heads, self.num_kv_splits, w * self.kv_groups,
-                dtype=torch.float32, device=dev,
+                self.num_kv_heads,
+                self.num_kv_splits,
+                w * self.kv_groups,
+                dtype=torch.float32,
+                device=dev,
             ),
-            "mlp_act": torch.empty(w, self.intermediate_size, dtype=self.dtype, device=dev),
+            "mlp_act": torch.empty(
+                w, self.intermediate_size, dtype=self.dtype, device=dev
+            ),
         }
         self._meta_gpu[0] = 0
         self._meta_gpu[1] = 0
@@ -294,7 +333,9 @@ class FastGraphedTarget:
         self._graphs[w] = b
 
     @torch.inference_mode()
-    def verify(self, ids: torch.Tensor, start: int) -> tuple[torch.Tensor, torch.Tensor]:
+    def verify(
+        self, ids: torch.Tensor, start: int
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         w = ids.shape[1]
         b = self._graphs.get(w)
         if b is None:
@@ -361,7 +402,9 @@ class StandardGraphedTarget:
                 raise RuntimeError(f"unexpected cache layer type: {type(layer)}")
             layer.__class__ = bucket_cls
 
-        self._g: dict[tuple[int, int], tuple[torch.cuda.CUDAGraph, dict[str, torch.Tensor]]] = {}
+        self._g: dict[
+            tuple[int, int], tuple[torch.cuda.CUDAGraph, dict[str, torch.Tensor]]
+        ] = {}
         self._pool = None
 
     def _set_view(self, L: int) -> None:
@@ -388,7 +431,9 @@ class StandardGraphedTarget:
             logits_to_keep=1,
             output_hidden_states=True,
         )
-        return out.logits.argmax(dim=-1), _extract_context_feature(out.hidden_states, self.layer_ids)
+        return out.logits.argmax(dim=-1), _extract_context_feature(
+            out.hidden_states, self.layer_ids
+        )
 
     def _fwd(self, b: dict[str, torch.Tensor]) -> None:
         out = self.t(
@@ -437,7 +482,9 @@ class StandardGraphedTarget:
         return g, b
 
     @torch.inference_mode()
-    def verify(self, ids: torch.Tensor, start: int) -> tuple[torch.Tensor, torch.Tensor]:
+    def verify(
+        self, ids: torch.Tensor, start: int
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         w = ids.shape[1]
         L = self._bucket(start + w)
         g, b = self._g.get((w, L)) or self._capture_bucket(w, L)

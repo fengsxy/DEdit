@@ -103,11 +103,15 @@ class FastDEditDrafter:
         self.intermediate_size = int(cfg.intermediate_size)
         self.num_q_heads = int(cfg.num_attention_heads)
         self.num_kv_heads = int(cfg.num_key_value_heads)
-        self.head_dim = int(getattr(cfg, "head_dim", cfg.hidden_size // cfg.num_attention_heads))
+        self.head_dim = int(
+            getattr(cfg, "head_dim", cfg.hidden_size // cfg.num_attention_heads)
+        )
         self.kv_groups = self.num_q_heads // self.num_kv_heads
         self.eps = float(cfg.rms_norm_eps)
         self.rope_theta = float(getattr(cfg, "rope_theta", 1_000_000.0))
-        self.th_width = len(self.target_layer_ids) * int(target_model.config.hidden_size)
+        self.th_width = len(self.target_layer_ids) * int(
+            target_model.config.hidden_size
+        )
 
         dev = next(draft_model.parameters()).device
         self.dev = dev
@@ -149,15 +153,21 @@ class FastDEditDrafter:
             )
 
         # Precomputed RoPE tables
-        self.cos, self.sin = precompute_cos_sin(max_len, self.head_dim, self.rope_theta, dev)
+        self.cos, self.sin = precompute_cos_sin(
+            max_len, self.head_dim, self.rope_theta, dev
+        )
 
         # Static KV caches: [max_len, Hkv, D] per layer
         self.k_cache = [
-            torch.zeros(max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev)
+            torch.zeros(
+                max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev
+            )
             for _ in range(self.num_layers)
         ]
         self.v_cache = [
-            torch.zeros(max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev)
+            torch.zeros(
+                max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev
+            )
             for _ in range(self.num_layers)
         ]
 
@@ -167,47 +177,82 @@ class FastDEditDrafter:
         self.anchor_buf = torch.zeros(1, dtype=torch.long, device=dev)
         self.meta_gpu = torch.zeros(3, dtype=torch.int32, device=dev)
         self.meta_cpu = torch.zeros(3, dtype=torch.int32, pin_memory=True)
-        self.mask_block_const = torch.full((W,), self.mask_token_id, dtype=torch.long, device=dev)
-        self.block_buf = torch.full((W,), self.mask_token_id, dtype=torch.long, device=dev)
-        self.out_block_buf = torch.full((1, W), self.mask_token_id, dtype=torch.long, device=dev)
+        self.mask_block_const = torch.full(
+            (W,), self.mask_token_id, dtype=torch.long, device=dev
+        )
+        self.block_buf = torch.full(
+            (W,), self.mask_token_id, dtype=torch.long, device=dev
+        )
+        self.out_block_buf = torch.full(
+            (1, W), self.mask_token_id, dtype=torch.long, device=dev
+        )
 
         # Static scratch buffers for kernels (zero alloc inside graph)
-        self._q_buf = torch.empty(W, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev)
-        self._attn_out = torch.empty(W, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev)
+        self._q_buf = torch.empty(
+            W, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev
+        )
+        self._attn_out = torch.empty(
+            W, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev
+        )
         self._mid_o = torch.empty(
-            self.num_kv_heads, num_kv_splits, W * self.kv_groups, self.head_dim,
-            dtype=torch.float32, device=dev,
+            self.num_kv_heads,
+            num_kv_splits,
+            W * self.kv_groups,
+            self.head_dim,
+            dtype=torch.float32,
+            device=dev,
         )
         self._mid_lse = torch.empty(
-            self.num_kv_heads, num_kv_splits, W * self.kv_groups,
-            dtype=torch.float32, device=dev,
+            self.num_kv_heads,
+            num_kv_splits,
+            W * self.kv_groups,
+            dtype=torch.float32,
+            device=dev,
         )
         self._x_norm = torch.empty(W, self.hidden_size, dtype=self.dtype, device=dev)
         self._th_norm = torch.empty(W, self.hidden_size, dtype=self.dtype, device=dev)
-        self._mlp_act = torch.empty(W, self.intermediate_size, dtype=self.dtype, device=dev)
+        self._mlp_act = torch.empty(
+            W, self.intermediate_size, dtype=self.dtype, device=dev
+        )
 
         # Split-V parallel argmax scratch buffers (M = W - 1)
         self._arg_splits = 8
-        self._arg_val = torch.empty(W - 1, self._arg_splits, dtype=torch.float32, device=dev)
-        self._arg_idx = torch.empty(W - 1, self._arg_splits, dtype=torch.int32, device=dev)
+        self._arg_val = torch.empty(
+            W - 1, self._arg_splits, dtype=torch.float32, device=dev
+        )
+        self._arg_idx = torch.empty(
+            W - 1, self._arg_splits, dtype=torch.int32, device=dev
+        )
         self._preds_buf = torch.empty(W - 1, dtype=torch.long, device=dev)
 
         # Scratch FP8 quant buffers
-        self._fp8_h_q = torch.empty(W, self.hidden_size, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_h_q = torch.empty(
+            W, self.hidden_size, dtype=torch.float8_e4m3fn, device=dev
+        )
         self._fp8_h_s = torch.empty(W, 1, dtype=torch.float32, device=dev)
-        self._fp8_th_q = torch.empty(W, self.hidden_size, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_th_q = torch.empty(
+            W, self.hidden_size, dtype=torch.float8_e4m3fn, device=dev
+        )
         self._fp8_th_s = torch.empty(W, 1, dtype=torch.float32, device=dev)
-        self._fp8_o_q = torch.empty(W, self.num_q_heads * self.head_dim, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_o_q = torch.empty(
+            W, self.num_q_heads * self.head_dim, dtype=torch.float8_e4m3fn, device=dev
+        )
         self._fp8_o_s = torch.empty(W, 1, dtype=torch.float32, device=dev)
-        self._fp8_m_q = torch.empty(W, self.intermediate_size, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_m_q = torch.empty(
+            W, self.intermediate_size, dtype=torch.float8_e4m3fn, device=dev
+        )
         self._fp8_m_s = torch.empty(W, 1, dtype=torch.float32, device=dev)
-        self._fp8_fc_q = torch.empty(W, self.th_width, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_fc_q = torch.empty(
+            W, self.th_width, dtype=torch.float8_e4m3fn, device=dev
+        )
         self._fp8_fc_s = torch.empty(W, 1, dtype=torch.float32, device=dev)
 
         self._graph: Optional[torch.cuda.CUDAGraph] = None
         self._capture_graph()
 
-    def _run_pass_layers_bf16(self, block_ids: torch.Tensor, is_pass1: bool, th_norm=None) -> torch.Tensor:
+    def _run_pass_layers_bf16(
+        self, block_ids: torch.Tensor, is_pass1: bool, th_norm=None
+    ) -> torch.Tensor:
         W = self.block_size
         residual = F.embedding(block_ids, self.embed_weight)
         x_norm = self._x_norm
@@ -218,23 +263,52 @@ class FastDEditDrafter:
             if is_pass1:
                 kv_ctx = layer.kv_proj(th_norm)
                 qk_norm_rope_scatter_pass1(
-                    qkv_noise, kv_ctx, layer.q_norm_w, layer.k_norm_w,
-                    self.cos, self.sin, self._q_buf, self.k_cache[idx], self.v_cache[idx],
-                    self.meta_gpu, self.eps, self.num_q_heads, self.num_kv_heads, self.head_dim,
+                    qkv_noise,
+                    kv_ctx,
+                    layer.q_norm_w,
+                    layer.k_norm_w,
+                    self.cos,
+                    self.sin,
+                    self._q_buf,
+                    self.k_cache[idx],
+                    self.v_cache[idx],
+                    self.meta_gpu,
+                    self.eps,
+                    self.num_q_heads,
+                    self.num_kv_heads,
+                    self.head_dim,
                 )
             else:
                 qk_norm_rope_scatter_edit(
-                    qkv_noise, layer.q_norm_w, layer.k_norm_w,
-                    self.cos, self.sin, self._q_buf, self.k_cache[idx], self.v_cache[idx],
-                    self.meta_gpu, self.eps, self.num_q_heads, self.num_kv_heads, self.head_dim,
+                    qkv_noise,
+                    layer.q_norm_w,
+                    layer.k_norm_w,
+                    self.cos,
+                    self.sin,
+                    self._q_buf,
+                    self.k_cache[idx],
+                    self.v_cache[idx],
+                    self.meta_gpu,
+                    self.eps,
+                    self.num_q_heads,
+                    self.num_kv_heads,
+                    self.head_dim,
                 )
 
             flash_gqa_attn(
-                self._q_buf, self.k_cache[idx], self.v_cache[idx], self.meta_gpu,
-                self._mid_o, self._mid_lse, self._attn_out,
-                is_causal=False, num_splits=self.num_kv_splits,
+                self._q_buf,
+                self.k_cache[idx],
+                self.v_cache[idx],
+                self.meta_gpu,
+                self._mid_o,
+                self._mid_lse,
+                self._attn_out,
+                is_causal=False,
+                num_splits=self.num_kv_splits,
             )
-            o_out = layer.o_proj(self._attn_out.view(W, self.num_q_heads * self.head_dim))
+            o_out = layer.o_proj(
+                self._attn_out.view(W, self.num_q_heads * self.head_dim)
+            )
             sgl_kernel.fused_add_rmsnorm(o_out, residual, layer.post_norm_w, self.eps)
             gu = layer.gate_up_proj(o_out)
             sgl_kernel.silu_and_mul(gu, out=self._mlp_act)
@@ -251,36 +325,74 @@ class FastDEditDrafter:
         # x_norm[1:] is already contiguous [W-1, H]
         logits = self.lm_head(x_norm[1:])
         return fast_argmax_2d(
-            logits, self._arg_val, self._arg_idx, self._preds_buf,
+            logits,
+            self._arg_val,
+            self._arg_idx,
+            self._preds_buf,
             num_splits=self._arg_splits,
         )
 
-    def _run_pass_layers_fp8(self, block_ids: torch.Tensor, is_pass1: bool, th_q=None, th_s=None) -> torch.Tensor:
+    def _run_pass_layers_fp8(
+        self, block_ids: torch.Tensor, is_pass1: bool, th_q=None, th_s=None
+    ) -> torch.Tensor:
         """Fully fused FP8 pass: Add+RMSNorm+FP8Quant and SiLU+Mul+FP8Quant in single kernels."""
         W = self.block_size
         residual = F.embedding(block_ids, self.embed_weight)
-        fused_rmsnorm_fp8_quant(residual, self.layers[0].input_norm_w, self._fp8_h_q, self._fp8_h_s, self.eps)
+        fused_rmsnorm_fp8_quant(
+            residual,
+            self.layers[0].input_norm_w,
+            self._fp8_h_q,
+            self._fp8_h_s,
+            self.eps,
+        )
 
         for idx, layer in enumerate(self.layers):
             qkv_noise = layer.qkv_proj.forward_quantized(self._fp8_h_q, self._fp8_h_s)
             if is_pass1:
                 kv_ctx = layer.kv_proj.forward_quantized(th_q, th_s)
                 qk_norm_rope_scatter_pass1(
-                    qkv_noise, kv_ctx, layer.q_norm_w, layer.k_norm_w,
-                    self.cos, self.sin, self._q_buf, self.k_cache[idx], self.v_cache[idx],
-                    self.meta_gpu, self.eps, self.num_q_heads, self.num_kv_heads, self.head_dim,
+                    qkv_noise,
+                    kv_ctx,
+                    layer.q_norm_w,
+                    layer.k_norm_w,
+                    self.cos,
+                    self.sin,
+                    self._q_buf,
+                    self.k_cache[idx],
+                    self.v_cache[idx],
+                    self.meta_gpu,
+                    self.eps,
+                    self.num_q_heads,
+                    self.num_kv_heads,
+                    self.head_dim,
                 )
             else:
                 qk_norm_rope_scatter_edit(
-                    qkv_noise, layer.q_norm_w, layer.k_norm_w,
-                    self.cos, self.sin, self._q_buf, self.k_cache[idx], self.v_cache[idx],
-                    self.meta_gpu, self.eps, self.num_q_heads, self.num_kv_heads, self.head_dim,
+                    qkv_noise,
+                    layer.q_norm_w,
+                    layer.k_norm_w,
+                    self.cos,
+                    self.sin,
+                    self._q_buf,
+                    self.k_cache[idx],
+                    self.v_cache[idx],
+                    self.meta_gpu,
+                    self.eps,
+                    self.num_q_heads,
+                    self.num_kv_heads,
+                    self.head_dim,
                 )
 
             flash_gqa_attn(
-                self._q_buf, self.k_cache[idx], self.v_cache[idx], self.meta_gpu,
-                self._mid_o, self._mid_lse, self._attn_out,
-                is_causal=False, num_splits=self.num_kv_splits,
+                self._q_buf,
+                self.k_cache[idx],
+                self.v_cache[idx],
+                self.meta_gpu,
+                self._mid_o,
+                self._mid_lse,
+                self._attn_out,
+                is_causal=False,
+                num_splits=self.num_kv_splits,
             )
             o_out = layer.o_proj(
                 self._attn_out.view(W, self.num_q_heads * self.head_dim),
@@ -289,7 +401,12 @@ class FastDEditDrafter:
             )
             # Single fused kernel: residual += o_out; post_norm -> FP8!
             fused_add_rmsnorm_fp8_quant(
-                o_out, residual, layer.post_norm_w, self._fp8_h_q, self._fp8_h_s, self.eps
+                o_out,
+                residual,
+                layer.post_norm_w,
+                self._fp8_h_q,
+                self._fp8_h_s,
+                self.eps,
             )
             gu = layer.gate_up_proj.forward_quantized(self._fp8_h_q, self._fp8_h_s)
             # Single fused kernel: silu(gate)*up -> FP8!
@@ -305,7 +422,10 @@ class FastDEditDrafter:
                 sgl_kernel.fused_add_rmsnorm(mlp_out, residual, next_norm_w, self.eps)
                 logits = self.lm_head(mlp_out[1:])
                 return fast_argmax_2d(
-                    logits, self._arg_val, self._arg_idx, self._preds_buf,
+                    logits,
+                    self._arg_val,
+                    self._arg_idx,
+                    self._preds_buf,
                     num_splits=self._arg_splits,
                 )
             # Single fused kernel: residual += mlp_out; next_norm (or final_norm) -> FP8!
@@ -316,7 +436,10 @@ class FastDEditDrafter:
         # self._fp8_h_q[1:] and self._fp8_h_s[1:] are already contiguous [W-1, H] and [W-1, 1]!
         logits = self.lm_head.forward_quantized(self._fp8_h_q[1:], self._fp8_h_s[1:])
         return fast_argmax_2d(
-            logits, self._arg_val, self._arg_idx, self._preds_buf,
+            logits,
+            self._arg_val,
+            self._arg_idx,
+            self._preds_buf,
             num_splits=self._arg_splits,
         )
 
@@ -324,32 +447,53 @@ class FastDEditDrafter:
         # 1. Compute fc(feat) + hidden_norm ONCE if reuse_ctx_kv=True, else per pass (ablation)
         if self.precision == "fp8":
             th_raw = self.fc(self.feat_buf, self._fp8_fc_q, self._fp8_fc_s)
-            fused_rmsnorm_fp8_quant(th_raw, self.hidden_norm_w, self._fp8_th_q, self._fp8_th_s, self.eps)
+            fused_rmsnorm_fp8_quant(
+                th_raw, self.hidden_norm_w, self._fp8_th_q, self._fp8_th_s, self.eps
+            )
             self.block_buf.copy_(self.mask_block_const)
             self.block_buf[:1].copy_(self.anchor_buf)
-            preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=True, th_q=self._fp8_th_q, th_s=self._fp8_th_s)
+            preds = self._run_pass_layers_fp8(
+                self.block_buf, is_pass1=True, th_q=self._fp8_th_q, th_s=self._fp8_th_s
+            )
             for _ in range(1, self.num_passes):
                 self.block_buf[1:].copy_(preds)
                 if self.reuse_ctx_kv:
                     preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=False)
                 else:
                     th_raw = self.fc(self.feat_buf, self._fp8_fc_q, self._fp8_fc_s)
-                    fused_rmsnorm_fp8_quant(th_raw, self.hidden_norm_w, self._fp8_th_q, self._fp8_th_s, self.eps)
-                    preds = self._run_pass_layers_fp8(self.block_buf, is_pass1=True, th_q=self._fp8_th_q, th_s=self._fp8_th_s)
+                    fused_rmsnorm_fp8_quant(
+                        th_raw,
+                        self.hidden_norm_w,
+                        self._fp8_th_q,
+                        self._fp8_th_s,
+                        self.eps,
+                    )
+                    preds = self._run_pass_layers_fp8(
+                        self.block_buf,
+                        is_pass1=True,
+                        th_q=self._fp8_th_q,
+                        th_s=self._fp8_th_s,
+                    )
         else:
             th_raw = self.fc(self.feat_buf)
             sgl_kernel.rmsnorm(th_raw, self.hidden_norm_w, self.eps, out=self._th_norm)
             self.block_buf.copy_(self.mask_block_const)
             self.block_buf[:1].copy_(self.anchor_buf)
-            preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=True, th_norm=self._th_norm)
+            preds = self._run_pass_layers_bf16(
+                self.block_buf, is_pass1=True, th_norm=self._th_norm
+            )
             for _ in range(1, self.num_passes):
                 self.block_buf[1:].copy_(preds)
                 if self.reuse_ctx_kv:
                     preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=False)
                 else:
                     th_raw = self.fc(self.feat_buf)
-                    sgl_kernel.rmsnorm(th_raw, self.hidden_norm_w, self.eps, out=self._th_norm)
-                    preds = self._run_pass_layers_bf16(self.block_buf, is_pass1=True, th_norm=self._th_norm)
+                    sgl_kernel.rmsnorm(
+                        th_raw, self.hidden_norm_w, self.eps, out=self._th_norm
+                    )
+                    preds = self._run_pass_layers_bf16(
+                        self.block_buf, is_pass1=True, th_norm=self._th_norm
+                    )
 
         self.out_block_buf[0, :1].copy_(self.anchor_buf)
         self.out_block_buf[0, 1:].copy_(preds)
@@ -375,7 +519,9 @@ class FastDEditDrafter:
         self._graph = g
 
     @torch.inference_mode()
-    def prefill_pass1(self, target_hidden: torch.Tensor, anchor_id: torch.Tensor, start: int) -> torch.Tensor:
+    def prefill_pass1(
+        self, target_hidden: torch.Tensor, anchor_id: torch.Tensor, start: int
+    ) -> torch.Tensor:
         """Run prompt-wide Pass 1 eagerly (arbitrary prompt length n_in == start)."""
         W = self.block_size
         th_2d = target_hidden.squeeze(0).contiguous()
@@ -386,7 +532,9 @@ class FastDEditDrafter:
         th_norm = sgl_kernel.rmsnorm(th_raw, self.hidden_norm_w, self.eps)
         th_q = th_s = None
         if self.precision == "fp8":
-            th_q = torch.empty((n_in, self.hidden_size), dtype=torch.float8_e4m3fn, device=self.dev)
+            th_q = torch.empty(
+                (n_in, self.hidden_size), dtype=torch.float8_e4m3fn, device=self.dev
+            )
             th_s = torch.empty((n_in, 1), dtype=torch.float32, device=self.dev)
             sgl_kernel.sgl_per_token_quant_fp8(th_norm, th_q, th_s)
 
@@ -409,24 +557,48 @@ class FastDEditDrafter:
             else:
                 kv_ctx = layer.kv_proj(th_norm)
             k_norm_rope_scatter_prefill(
-                kv_ctx, layer.k_norm_w, self.cos, self.sin,
-                self.k_cache[idx], self.v_cache[idx],
-                0, self.eps, self.num_kv_heads, self.head_dim,
+                kv_ctx,
+                layer.k_norm_w,
+                self.cos,
+                self.sin,
+                self.k_cache[idx],
+                self.v_cache[idx],
+                0,
+                self.eps,
+                self.num_kv_heads,
+                self.head_dim,
             )
             qkv_noise = layer.qkv_proj(x_norm, self._fp8_h_q, self._fp8_h_s)
             qk_norm_rope_scatter_edit(
-                qkv_noise, layer.q_norm_w, layer.k_norm_w,
-                self.cos, self.sin, self._q_buf, self.k_cache[idx], self.v_cache[idx],
-                self.meta_gpu, self.eps, self.num_q_heads, self.num_kv_heads, self.head_dim,
+                qkv_noise,
+                layer.q_norm_w,
+                layer.k_norm_w,
+                self.cos,
+                self.sin,
+                self._q_buf,
+                self.k_cache[idx],
+                self.v_cache[idx],
+                self.meta_gpu,
+                self.eps,
+                self.num_q_heads,
+                self.num_kv_heads,
+                self.head_dim,
             )
             flash_gqa_attn(
-                self._q_buf, self.k_cache[idx], self.v_cache[idx], self.meta_gpu,
-                self._mid_o, self._mid_lse, self._attn_out,
-                is_causal=False, num_splits=self.num_kv_splits,
+                self._q_buf,
+                self.k_cache[idx],
+                self.v_cache[idx],
+                self.meta_gpu,
+                self._mid_o,
+                self._mid_lse,
+                self._attn_out,
+                is_causal=False,
+                num_splits=self.num_kv_splits,
             )
             o_out = layer.o_proj(
                 self._attn_out.view(W, self.num_q_heads * self.head_dim),
-                self._fp8_o_q, self._fp8_o_s,
+                self._fp8_o_q,
+                self._fp8_o_s,
             )
             sgl_kernel.fused_add_rmsnorm(o_out, residual, layer.post_norm_w, self.eps)
             gu = layer.gate_up_proj(o_out, self._fp8_h_q, self._fp8_h_s)
@@ -442,7 +614,10 @@ class FastDEditDrafter:
 
         logits = self.lm_head(x_norm[1:])
         preds = fast_argmax_2d(
-            logits, self._arg_val, self._arg_idx, self._preds_buf,
+            logits,
+            self._arg_val,
+            self._arg_idx,
+            self._preds_buf,
             num_splits=self._arg_splits,
         )
         self.out_block_buf[0, :1].copy_(self.anchor_buf)

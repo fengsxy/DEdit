@@ -3,6 +3,7 @@
 Usage: python docs/assets/render_readme_overview.py
 Writes dedit_overview.svg and, when Chrome is available, dedit_overview.png.
 """
+
 from __future__ import annotations
 
 import json
@@ -52,7 +53,15 @@ def rect(x, y, w, h, fill, stroke="none", r=9, extra=""):
 
 def tile(x, y, w, label, state):
     fill, stroke, ink = STYLES[state]
-    rect(x, y, w, TH, fill, stroke, extra='stroke-dasharray="4 4"' if state == "mask" else "")
+    rect(
+        x,
+        y,
+        w,
+        TH,
+        fill,
+        stroke,
+        extra='stroke-dasharray="4 4"' if state == "mask" else "",
+    )
     weight = 700 if state in ("repaired", "rejected") else 500
     text(x + w / 2, y + TH / 2 + 5.2, escape(label), 15, ink, weight, "middle", MONO)
 
@@ -76,7 +85,15 @@ def main() -> None:
     rect(1, 1, W - 2, H - 2, "#FFFFFF", LINE, 20)
 
     # Shared-drafter band behind the three passes.
-    rect(24, ROW_Y["P1"] - 38, 178, ROW_Y["P3"] + TH + 20 - ROW_Y["P1"] + 38, "#F3F7FE", "#D5E2FA", 16)
+    rect(
+        24,
+        ROW_Y["P1"] - 38,
+        178,
+        ROW_Y["P3"] + TH + 20 - ROW_Y["P1"] + 38,
+        "#F3F7FE",
+        "#D5E2FA",
+        16,
+    )
     text(82, ROW_Y["P1"] - 13, "Shared drafter", 14, BLUE, 600)
 
     # Column headings.
@@ -88,9 +105,16 @@ def main() -> None:
     # Flow on the left.
     cx = 54
     ys = {k: y + TH / 2 for k, y in ROW_Y.items()}
-    out.append(f'<path d="M{cx} {ys["mask"]}V{ys["verify"]}" stroke="#BFD2F5" stroke-width="2.5"/>')
-    names = [("mask", "Masked block", None), ("P1", "Draft", "1"), ("P2", "Edit", "2"),
-             ("P3", "Edit", "3"), ("verify", "Verify", None)]
+    out.append(
+        f'<path d="M{cx} {ys["mask"]}V{ys["verify"]}" stroke="#BFD2F5" stroke-width="2.5"/>'
+    )
+    names = [
+        ("mask", "Masked block", None),
+        ("P1", "Draft", "1"),
+        ("P2", "Edit", "2"),
+        ("P3", "Edit", "3"),
+        ("verify", "Verify", None),
+    ]
     for key, name, num in names:
         y = ys[key]
         if num:
@@ -99,8 +123,17 @@ def main() -> None:
         else:
             fill = INK if key == "verify" else "#FFFFFF"
             stroke = INK if key == "verify" else "#BFD2F5"
-            out.append(f'<circle cx="{cx}" cy="{y}" r="8" fill="{fill}" stroke="{stroke}" stroke-width="2.5"/>')
-        text(82, y + 6, name, 19 if num else 16, INK if num or key == "verify" else MUTED, 700 if num else 600)
+            out.append(
+                f'<circle cx="{cx}" cy="{y}" r="8" fill="{fill}" stroke="{stroke}" stroke-width="2.5"/>'
+            )
+        text(
+            82,
+            y + 6,
+            name,
+            19 if num else 16,
+            INK if num or key == "verify" else MUTED,
+            700 if num else 600,
+        )
 
     # Attention fans: every visible slot feeds the repaired slot.
     for before, after, y_a, y_b in ((0, 1, "P1", "P2"), (1, 2, "P2", "P3")):
@@ -149,11 +182,24 @@ def main() -> None:
             text(x, ys[key] + 4, "···", 15, FAINT, 700, "middle")
 
     rect(X0, ROW_Y["verify"], X1 - X0, TH, INK, r=11)
-    text((X0 + X1) / 2, ys["verify"] + 6, "Frozen target model, one forward pass", 16, "#FFFFFF", 600, "middle")
+    text(
+        (X0 + X1) / 2,
+        ys["verify"] + 6,
+        "Frozen target model, one forward pass",
+        16,
+        "#FFFFFF",
+        600,
+        "middle",
+    )
 
     # Legend.
-    legend = [("accepted", "accepted"), ("rejected", "first mismatch"), ("repaired", "repaired by editing"),
-              ("match", "already correct, after a mismatch"), ("other", "incorrect")]
+    legend = [
+        ("accepted", "accepted"),
+        ("rejected", "first mismatch"),
+        ("repaired", "repaired by editing"),
+        ("match", "already correct, after a mismatch"),
+        ("other", "incorrect"),
+    ]
     x = X0
     for state, label in legend:
         fill, stroke, _ = STYLES[state]
@@ -164,14 +210,29 @@ def main() -> None:
 
     svg = HERE / "dedit_overview.svg"
     svg.write_text("\n".join(out) + "\n")
-    chrome = os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chromium") or (
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    chrome = (
+        os.environ.get("CHROME")
+        or shutil.which("google-chrome")
+        or shutil.which("chromium")
+        or ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    )
     if Path(chrome).exists():
         subprocess.run(
-            [chrome, "--headless", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2",
-             "--default-background-color=00000000", f"--window-size={W},{H}",
-             f"--screenshot={HERE / 'dedit_overview.png'}", svg.as_uri()],
-            check=True, stderr=subprocess.DEVNULL, timeout=60)
+            [
+                chrome,
+                "--headless",
+                "--disable-gpu",
+                "--hide-scrollbars",
+                "--force-device-scale-factor=2",
+                "--default-background-color=00000000",
+                f"--window-size={W},{H}",
+                f"--screenshot={HERE / 'dedit_overview.png'}",
+                svg.as_uri(),
+            ],
+            check=True,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+        )
 
 
 if __name__ == "__main__":

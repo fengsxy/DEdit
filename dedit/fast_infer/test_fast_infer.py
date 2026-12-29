@@ -12,13 +12,17 @@ from pathlib import Path
 try:
     import pytest
 except ImportError:  # Allow standalone execution without pytest installed
+
     class _DummyMark:
         def skipif(self, *a, **kw):
             return lambda f: f
+
         def parametrize(self, *a, **kw):
             return lambda f: f
+
     class _DummyPytest:
         mark = _DummyMark()
+
     pytest = _DummyPytest()  # type: ignore
 import sgl_kernel
 import torch
@@ -49,10 +53,14 @@ pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA requ
 
 def _ref_rmsnorm(x: torch.Tensor, w: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
     xf = x.float()
-    return (xf * torch.rsqrt(xf.pow(2).mean(-1, keepdim=True) + eps)).to(torch.bfloat16) * w
+    return (xf * torch.rsqrt(xf.pow(2).mean(-1, keepdim=True) + eps)).to(
+        torch.bfloat16
+    ) * w
 
 
-def _ref_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, pos: torch.Tensor) -> torch.Tensor:
+def _ref_rope(
+    x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, pos: torch.Tensor
+) -> torch.Tensor:
     d2 = x.shape[-1] // 2
     c = cos[pos].unsqueeze(1)
     s = sin[pos].unsqueeze(1)
@@ -79,17 +87,46 @@ def test_qk_norm_rope_scatter_pass1_and_edit():
     k_cache = torch.zeros(max_len, HKV, D, dtype=torch.bfloat16, device=dev)
     v_cache = torch.zeros(max_len, HKV, D, dtype=torch.bfloat16, device=dev)
 
-    qk_norm_rope_scatter_pass1(qkv_noise, kv_ctx, qw, kw, cos, sin, q_out, k_cache, v_cache, meta, 1e-6, HQ, HKV, D)
+    qk_norm_rope_scatter_pass1(
+        qkv_noise,
+        kv_ctx,
+        qw,
+        kw,
+        cos,
+        sin,
+        q_out,
+        k_cache,
+        v_cache,
+        meta,
+        1e-6,
+        HQ,
+        HKV,
+        D,
+    )
 
-    q_ref = _ref_rope(_ref_rmsnorm(qkv_noise[:, : HQ * D].view(W, HQ, D), qw), cos, sin, torch.arange(start, start + W, device=dev))
-    kc_ref = _ref_rope(_ref_rmsnorm(kv_ctx[:ctx_len, : HKV * D].view(ctx_len, HKV, D), kw), cos, sin, torch.arange(old_start, start, device=dev))
+    q_ref = _ref_rope(
+        _ref_rmsnorm(qkv_noise[:, : HQ * D].view(W, HQ, D), qw),
+        cos,
+        sin,
+        torch.arange(start, start + W, device=dev),
+    )
+    kc_ref = _ref_rope(
+        _ref_rmsnorm(kv_ctx[:ctx_len, : HKV * D].view(ctx_len, HKV, D), kw),
+        cos,
+        sin,
+        torch.arange(old_start, start, device=dev),
+    )
     assert (q_out - q_ref).abs().max().item() <= 0.125
     assert (k_cache[old_start:start] - kc_ref).abs().max().item() <= 0.125
-    assert (v_cache[old_start:start] - kv_ctx[:ctx_len, HKV * D :].view(ctx_len, HKV, D)).abs().max().item() == 0.0
+    assert (
+        v_cache[old_start:start] - kv_ctx[:ctx_len, HKV * D :].view(ctx_len, HKV, D)
+    ).abs().max().item() == 0.0
 
     # Edit pass must NOT overwrite context slots [old_start:start]
     qkv_noise2 = torch.randn_like(qkv_noise)
-    qk_norm_rope_scatter_edit(qkv_noise2, qw, kw, cos, sin, q_out, k_cache, v_cache, meta, 1e-6, HQ, HKV, D)
+    qk_norm_rope_scatter_edit(
+        qkv_noise2, qw, kw, cos, sin, q_out, k_cache, v_cache, meta, 1e-6, HQ, HKV, D
+    )
     assert (k_cache[old_start:start] - kc_ref).abs().max().item() <= 0.125
 
 
@@ -110,16 +147,37 @@ def test_flash_gqa_attn(is_causal: bool, start: int):
     mid_lse = torch.empty(HKV, 16, W * G, dtype=torch.float32, device=dev)
     out = torch.empty(W, HQ, D, dtype=torch.bfloat16, device=dev)
 
-    flash_gqa_attn(q, k_cache, v_cache, meta, mid_o, mid_lse, out, is_causal=is_causal, num_splits=16)
+    flash_gqa_attn(
+        q,
+        k_cache,
+        v_cache,
+        meta,
+        mid_o,
+        mid_lse,
+        out,
+        is_causal=is_causal,
+        num_splits=16,
+    )
 
     q_s = q.transpose(0, 1).unsqueeze(0)
     k_s = k_cache[:kv_len].transpose(0, 1).unsqueeze(0).repeat_interleave(G, dim=1)
     v_s = v_cache[:kv_len].transpose(0, 1).unsqueeze(0).repeat_interleave(G, dim=1)
     if is_causal:
-        cmask = torch.arange(kv_len, device=dev)[None, :] <= torch.arange(start, start + W, device=dev)[:, None]
-        ref = F.scaled_dot_product_attention(q_s, k_s, v_s, attn_mask=cmask).squeeze(0).transpose(0, 1)
+        cmask = (
+            torch.arange(kv_len, device=dev)[None, :]
+            <= torch.arange(start, start + W, device=dev)[:, None]
+        )
+        ref = (
+            F.scaled_dot_product_attention(q_s, k_s, v_s, attn_mask=cmask)
+            .squeeze(0)
+            .transpose(0, 1)
+        )
     else:
-        ref = F.scaled_dot_product_attention(q_s, k_s, v_s, is_causal=False).squeeze(0).transpose(0, 1)
+        ref = (
+            F.scaled_dot_product_attention(q_s, k_s, v_s, is_causal=False)
+            .squeeze(0)
+            .transpose(0, 1)
+        )
     assert (out - ref).abs().max().item() < 5e-3
 
 
@@ -139,13 +197,23 @@ def test_batched_heterogeneous_gqa_attn():
     mid_lse = torch.empty(B, HKV, 4, W * G, dtype=torch.float32, device=dev)
     out = torch.empty(B, W, HQ, D, dtype=torch.bfloat16, device=dev)
 
-    batched_flash_gqa_attn(q, k_cache, v_cache, meta, mid_o, mid_lse, out, is_causal=False, num_splits=4)
+    batched_flash_gqa_attn(
+        q, k_cache, v_cache, meta, mid_o, mid_lse, out, is_causal=False, num_splits=4
+    )
     for b, s in enumerate(starts):
         kv_len = s + W
         q_s = q[b].transpose(0, 1).unsqueeze(0)
-        k_s = k_cache[b, :kv_len].transpose(0, 1).unsqueeze(0).repeat_interleave(G, dim=1)
-        v_s = v_cache[b, :kv_len].transpose(0, 1).unsqueeze(0).repeat_interleave(G, dim=1)
-        ref = F.scaled_dot_product_attention(q_s, k_s, v_s, is_causal=False).squeeze(0).transpose(0, 1)
+        k_s = (
+            k_cache[b, :kv_len].transpose(0, 1).unsqueeze(0).repeat_interleave(G, dim=1)
+        )
+        v_s = (
+            v_cache[b, :kv_len].transpose(0, 1).unsqueeze(0).repeat_interleave(G, dim=1)
+        )
+        ref = (
+            F.scaled_dot_product_attention(q_s, k_s, v_s, is_causal=False)
+            .squeeze(0)
+            .transpose(0, 1)
+        )
         assert (out[b] - ref).abs().max().item() < 5e-3
 
 
@@ -170,7 +238,9 @@ def test_fused_fp8_quant_and_split_argmax():
     mq = torch.empty(32, 9728, dtype=torch.float8_e4m3fn, device=dev)
     ms = torch.empty(32, 1, dtype=torch.float32, device=dev)
     fused_silu_mul_fp8_quant(gu, mq, ms)
-    assert ((mq.float() * ms - act_ref.float()).norm() / act_ref.float().norm()).item() < 0.05
+    assert (
+        (mq.float() * ms - act_ref.float()).norm() / act_ref.float().norm()
+    ).item() < 0.05
 
     logits = torch.randn(31, 151936, dtype=torch.bfloat16, device=dev)
     pv = torch.empty(31, 8, dtype=torch.float32, device=dev)

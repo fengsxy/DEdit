@@ -16,16 +16,16 @@ import triton.language as tl
 
 @triton.jit
 def _batched_qk_norm_rope_scatter_pass1_kernel(
-    qkv_noise_ptr,    # [B * W, (Hq + 2*Hkv) * D] bf16
-    kv_ctx_ptr,       # [B * W, 2 * Hkv * D] bf16
-    q_norm_w_ptr,     # [D] bf16
-    k_norm_w_ptr,     # [D] bf16
-    cos_ptr,          # [max_len, D // 2] fp32
-    sin_ptr,          # [max_len, D // 2] fp32
-    q_out_ptr,        # [B, W, Hq, D] bf16
-    k_cache_ptr,      # [B, max_len, Hkv, D] bf16
-    v_cache_ptr,      # [B, max_len, Hkv, D] bf16
-    meta_ptr,         # [B, 3] int32: [old_start, ctx_len, start]
+    qkv_noise_ptr,  # [B * W, (Hq + 2*Hkv) * D] bf16
+    kv_ctx_ptr,  # [B * W, 2 * Hkv * D] bf16
+    q_norm_w_ptr,  # [D] bf16
+    k_norm_w_ptr,  # [D] bf16
+    cos_ptr,  # [max_len, D // 2] fp32
+    sin_ptr,  # [max_len, D // 2] fp32
+    q_out_ptr,  # [B, W, Hq, D] bf16
+    k_cache_ptr,  # [B, max_len, Hkv, D] bf16
+    v_cache_ptr,  # [B, max_len, Hkv, D] bf16
+    meta_ptr,  # [B, 3] int32: [old_start, ctx_len, start]
     eps: tl.constexpr,
     MAX_LEN: tl.constexpr,
     W: tl.constexpr,
@@ -117,15 +117,15 @@ def _batched_qk_norm_rope_scatter_pass1_kernel(
 
 @triton.jit
 def _batched_qk_norm_rope_scatter_edit_kernel(
-    qkv_noise_ptr,    # [B * W, (Hq + 2*Hkv) * D] bf16
-    q_norm_w_ptr,     # [D] bf16
-    k_norm_w_ptr,     # [D] bf16
-    cos_ptr,          # [max_len, D // 2] fp32
-    sin_ptr,          # [max_len, D // 2] fp32
-    q_out_ptr,        # [B, W, Hq, D] bf16
-    k_cache_ptr,      # [B, max_len, Hkv, D] bf16
-    v_cache_ptr,      # [B, max_len, Hkv, D] bf16
-    meta_ptr,         # [B, 3] int32: [old_start, ctx_len, start]
+    qkv_noise_ptr,  # [B * W, (Hq + 2*Hkv) * D] bf16
+    q_norm_w_ptr,  # [D] bf16
+    k_norm_w_ptr,  # [D] bf16
+    cos_ptr,  # [max_len, D // 2] fp32
+    sin_ptr,  # [max_len, D // 2] fp32
+    q_out_ptr,  # [B, W, Hq, D] bf16
+    k_cache_ptr,  # [B, max_len, Hkv, D] bf16
+    v_cache_ptr,  # [B, max_len, Hkv, D] bf16
+    meta_ptr,  # [B, 3] int32: [old_start, ctx_len, start]
     eps: tl.constexpr,
     MAX_LEN: tl.constexpr,
     W: tl.constexpr,
@@ -185,12 +185,12 @@ def _batched_qk_norm_rope_scatter_edit_kernel(
 
 @triton.jit
 def _batched_gqa_split_kv_stage1(
-    q_ptr,         # [B, W, Hq, D] bf16
-    k_ptr,         # [B, max_len, Hkv, D] bf16
-    v_ptr,         # [B, max_len, Hkv, D] bf16
-    mid_o_ptr,     # [B, Hkv, NUM_SPLITS, M_TOTAL, D] fp32
-    mid_lse_ptr,   # [B, Hkv, NUM_SPLITS, M_TOTAL] fp32
-    meta_ptr,      # [B, 3] int32: [old_start, ctx_len, start]
+    q_ptr,  # [B, W, Hq, D] bf16
+    k_ptr,  # [B, max_len, Hkv, D] bf16
+    v_ptr,  # [B, max_len, Hkv, D] bf16
+    mid_o_ptr,  # [B, Hkv, NUM_SPLITS, M_TOTAL, D] fp32
+    mid_lse_ptr,  # [B, Hkv, NUM_SPLITS, M_TOTAL] fp32
+    meta_ptr,  # [B, 3] int32: [old_start, ctx_len, start]
     sm_scale: tl.constexpr,
     MAX_LEN: tl.constexpr,
     W: tl.constexpr,
@@ -224,14 +224,20 @@ def _batched_gqa_split_kv_stage1(
 
     lse_base = (bh_kv * NUM_SPLITS + split_id) * M_TOTAL + offs_m
     if split_start >= kv_len:
-        tl.store(mid_lse_ptr + lse_base, tl.full([BLOCK_M], -1e30, dtype=tl.float32), mask=mask_m)
+        tl.store(
+            mid_lse_ptr + lse_base,
+            tl.full([BLOCK_M], -1e30, dtype=tl.float32),
+            mask=mask_m,
+        )
         return
 
     w_idx = offs_m // G
     g_idx = offs_m % G
     h_q = h_kv * G + g_idx
     offs_d = tl.arange(0, D)
-    q_ptrs = q_ptr + ((b * W + w_idx[:, None]) * HQ + h_q[:, None]) * D + offs_d[None, :]
+    q_ptrs = (
+        q_ptr + ((b * W + w_idx[:, None]) * HQ + h_q[:, None]) * D + offs_d[None, :]
+    )
     q = tl.load(q_ptrs, mask=mask_m[:, None], other=0.0)
 
     q_pos = start + w_idx
@@ -245,7 +251,11 @@ def _batched_gqa_split_kv_stage1(
         effective_end = tl.minimum(split_end, max_q_pos + 1)
 
     if split_start >= effective_end:
-        tl.store(mid_lse_ptr + lse_base, tl.full([BLOCK_M], -1e30, dtype=tl.float32), mask=mask_m)
+        tl.store(
+            mid_lse_ptr + lse_base,
+            tl.full([BLOCK_M], -1e30, dtype=tl.float32),
+            mask=mask_m,
+        )
         return
 
     offs_n0 = tl.arange(0, BLOCK_N)
@@ -281,16 +291,20 @@ def _batched_gqa_split_kv_stage1(
     out_tile = acc / safe_l[:, None]
     lse = tl.where(l_i > 0.0, m_i + tl.log(safe_l), -1e30)
 
-    mid_o_ptrs = mid_o_ptr + ((bh_kv * NUM_SPLITS + split_id) * M_TOTAL + offs_m[:, None]) * D + offs_d[None, :]
+    mid_o_ptrs = (
+        mid_o_ptr
+        + ((bh_kv * NUM_SPLITS + split_id) * M_TOTAL + offs_m[:, None]) * D
+        + offs_d[None, :]
+    )
     tl.store(mid_o_ptrs, out_tile, mask=mask_m[:, None])
     tl.store(mid_lse_ptr + lse_base, lse, mask=mask_m)
 
 
 @triton.jit
 def _batched_gqa_split_kv_stage2(
-    mid_o_ptr,     # [B, Hkv, NUM_SPLITS, M_TOTAL, D] fp32
-    mid_lse_ptr,   # [B, Hkv, NUM_SPLITS, M_TOTAL] fp32
-    out_ptr,       # [B, W, Hq, D] bf16
+    mid_o_ptr,  # [B, Hkv, NUM_SPLITS, M_TOTAL, D] fp32
+    mid_lse_ptr,  # [B, Hkv, NUM_SPLITS, M_TOTAL] fp32
+    out_ptr,  # [B, W, Hq, D] bf16
     W: tl.constexpr,
     HQ: tl.constexpr,
     HKV: tl.constexpr,
@@ -316,7 +330,9 @@ def _batched_gqa_split_kv_stage2(
         lse_s = tl.load(mid_lse_ptr + (bh_kv * NUM_SPLITS + s) * M_TOTAL + m)
         w = tl.where(lse_s > -1e20, tl.exp(lse_s - max_lse), 0.0)
         if lse_s > -1e20:
-            o_s = tl.load(mid_o_ptr + ((bh_kv * NUM_SPLITS + s) * M_TOTAL + m) * D + offs_d)
+            o_s = tl.load(
+                mid_o_ptr + ((bh_kv * NUM_SPLITS + s) * M_TOTAL + m) * D + offs_d
+            )
             acc += w * o_s
             denom += w
 
@@ -346,9 +362,23 @@ def batched_qk_norm_rope_scatter_pass1(
     head_dim: int,
 ) -> None:
     _batched_qk_norm_rope_scatter_pass1_kernel[(B * W, num_q_heads + 2 * num_kv_heads)](
-        qkv_noise, kv_ctx, q_norm_w, k_norm_w, cos, sin, q_out, k_cache, v_cache, meta,
-        eps=eps, MAX_LEN=k_cache.shape[1], W=W,
-        HQ=num_q_heads, HKV=num_kv_heads, D=head_dim, HALF_D=head_dim // 2,
+        qkv_noise,
+        kv_ctx,
+        q_norm_w,
+        k_norm_w,
+        cos,
+        sin,
+        q_out,
+        k_cache,
+        v_cache,
+        meta,
+        eps=eps,
+        MAX_LEN=k_cache.shape[1],
+        W=W,
+        HQ=num_q_heads,
+        HKV=num_kv_heads,
+        D=head_dim,
+        HALF_D=head_dim // 2,
         num_warps=2,
     )
 
@@ -371,9 +401,22 @@ def batched_qk_norm_rope_scatter_edit(
     head_dim: int,
 ) -> None:
     _batched_qk_norm_rope_scatter_edit_kernel[(B * W, num_q_heads + num_kv_heads)](
-        qkv_noise, q_norm_w, k_norm_w, cos, sin, q_out, k_cache, v_cache, meta,
-        eps=eps, MAX_LEN=k_cache.shape[1], W=W,
-        HQ=num_q_heads, HKV=num_kv_heads, D=head_dim, HALF_D=head_dim // 2,
+        qkv_noise,
+        q_norm_w,
+        k_norm_w,
+        cos,
+        sin,
+        q_out,
+        k_cache,
+        v_cache,
+        meta,
+        eps=eps,
+        MAX_LEN=k_cache.shape[1],
+        W=W,
+        HQ=num_q_heads,
+        HKV=num_kv_heads,
+        D=head_dim,
+        HALF_D=head_dim // 2,
         num_warps=2,
     )
 
@@ -400,15 +443,38 @@ def batched_flash_gqa_attn(
     sm_scale = 1.0 / math.sqrt(D)
 
     _batched_gqa_split_kv_stage1[(B * HKV, num_m_tiles, num_splits)](
-        q, k_cache, v_cache, mid_o, mid_lse, meta,
-        sm_scale=sm_scale, MAX_LEN=MAX_LEN, W=W,
-        HQ=HQ, HKV=HKV, G=G, D=D, M_TOTAL=M_TOTAL,
-        BLOCK_M=BLOCK_M, BLOCK_N=BLOCK_N, NUM_SPLITS=num_splits,
-        IS_CAUSAL=is_causal, num_warps=4, num_stages=2,
+        q,
+        k_cache,
+        v_cache,
+        mid_o,
+        mid_lse,
+        meta,
+        sm_scale=sm_scale,
+        MAX_LEN=MAX_LEN,
+        W=W,
+        HQ=HQ,
+        HKV=HKV,
+        G=G,
+        D=D,
+        M_TOTAL=M_TOTAL,
+        BLOCK_M=BLOCK_M,
+        BLOCK_N=BLOCK_N,
+        NUM_SPLITS=num_splits,
+        IS_CAUSAL=is_causal,
+        num_warps=4,
+        num_stages=2,
     )
     _batched_gqa_split_kv_stage2[(B * HKV, M_TOTAL)](
-        mid_o, mid_lse, out,
-        W=W, HQ=HQ, HKV=HKV, G=G, D=D, M_TOTAL=M_TOTAL,
-        NUM_SPLITS=num_splits, num_warps=2,
+        mid_o,
+        mid_lse,
+        out,
+        W=W,
+        HQ=HQ,
+        HKV=HKV,
+        G=G,
+        D=D,
+        M_TOTAL=M_TOTAL,
+        NUM_SPLITS=num_splits,
+        num_warps=2,
     )
     return out

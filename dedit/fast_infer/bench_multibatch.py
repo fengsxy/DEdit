@@ -28,7 +28,15 @@ sys.path.insert(0, str(HERE))
 
 from batched_engine import BatchedFastDEditDrafter, BatchedFastTarget  # noqa: E402
 
-SUITES = ["gsm8k", "math500", "aime25", "humaneval", "mbpp", "livecodebench", "mt-bench"]
+SUITES = [
+    "gsm8k",
+    "math500",
+    "aime25",
+    "humaneval",
+    "mbpp",
+    "livecodebench",
+    "mt-bench",
+]
 
 
 def _cuda_time() -> float:
@@ -68,13 +76,19 @@ def _wait_until_cool(phys_gpu: int, max_temp: float, timeout_s: float = 75.0) ->
 
 
 def load_ckpt(ckpt_ref: str, dev: torch.device):
-    return AutoModel.from_pretrained(
-        ckpt_ref, trust_remote_code=True, dtype=torch.bfloat16
-    ).to(device=dev).eval()
+    return (
+        AutoModel.from_pretrained(
+            ckpt_ref, trust_remote_code=True, dtype=torch.bfloat16
+        )
+        .to(device=dev)
+        .eval()
+    )
 
 
 @torch.inference_mode()
-def run_batched_ar(tg: BatchedFastTarget, prompt_ids: list[torch.Tensor], steps: int, stop_id: int):
+def run_batched_ar(
+    tg: BatchedFastTarget, prompt_ids: list[torch.Tensor], steps: int, stop_id: int
+):
     B = tg.B
     dev = tg.dev
     starts = []
@@ -92,7 +106,9 @@ def run_batched_ar(tg: BatchedFastTarget, prompt_ids: list[torch.Tensor], steps:
     evs = []
     t0 = _cuda_time()
     for _ in range(steps):
-        s_ev, e_ev = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        s_ev, e_ev = torch.cuda.Event(enable_timing=True), torch.cuda.Event(
+            enable_timing=True
+        )
         s_ev.record()
         post, _ = tg.verify(cur, starts)
         e_ev.record()
@@ -154,13 +170,17 @@ def run_batched_spec(
     d_evs, v_evs = [], []
     t0 = _cuda_time()
     while min(generated) < min_tokens_per_req and max(starts) + W + 4 < tg.max_len:
-        ds, de = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        ds, de = torch.cuda.Event(enable_timing=True), torch.cuda.Event(
+            enable_timing=True
+        )
         ds.record()
         block_ids = drafter.draft_batch(feat, anchors, old_starts, acc, starts)
         de.record()
         d_evs.append((ds, de))
 
-        vs, ve = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        vs, ve = torch.cuda.Event(enable_timing=True), torch.cuda.Event(
+            enable_timing=True
+        )
         vs.record()
         posterior, feat = tg.verify(block_ids, starts)
         ve.record()
@@ -215,31 +235,66 @@ def load_balanced_prompts(
 
 @torch.inference_mode()
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Heterogeneous multi-batch benchmark across all 7 suites")
-    parser.add_argument("--target", default="Qwen/Qwen3-4B", help="Target HF repo ID or local path")
-    parser.add_argument("--dflash-w16", default="liddlefish/Qwen3-4B-DFlash-800K", help="DFlash W16 HF repo ID or local path")
-    parser.add_argument("--dedit-w16", default="liddlefish/Qwen3-4B-DEdit-800K-W16", help="DEdit W16 HF repo ID or local path")
-    parser.add_argument("--dedit-w32", default="liddlefish/Qwen3-4B-DEdit-800K-W32", help="DEdit W32 HF repo ID or local path")
+    parser = argparse.ArgumentParser(
+        description="Heterogeneous multi-batch benchmark across all 7 suites"
+    )
+    parser.add_argument(
+        "--target", default="Qwen/Qwen3-4B", help="Target HF repo ID or local path"
+    )
+    parser.add_argument(
+        "--dflash-w16",
+        default="liddlefish/Qwen3-4B-DFlash-800K",
+        help="DFlash W16 HF repo ID or local path",
+    )
+    parser.add_argument(
+        "--dedit-w16",
+        default="liddlefish/Qwen3-4B-DEdit-800K-W16",
+        help="DEdit W16 HF repo ID or local path",
+    )
+    parser.add_argument(
+        "--dedit-w32",
+        default="liddlefish/Qwen3-4B-DEdit-800K-W32",
+        help="DEdit W32 HF repo ID or local path",
+    )
     parser.add_argument(
         "--manifest",
         type=Path,
         default=REPO / "dedit" / "eval" / "qwen3-4b" / "manifests" / "screen.json",
     )
-    parser.add_argument("--num-prompts", type=int, default=32, help="Number of balanced 7-suite prompts (divisible by 1,2,4,8,16)")
+    parser.add_argument(
+        "--num-prompts",
+        type=int,
+        default=32,
+        help="Number of balanced 7-suite prompts (divisible by 1,2,4,8,16)",
+    )
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 2, 4, 8, 16])
     parser.add_argument("--min-tokens", type=int, default=256)
     parser.add_argument("--max-len", type=int, default=2048)
     parser.add_argument("--precision", choices=["bf16", "fp8"], default="fp8")
-    parser.add_argument("--phys-gpu", type=int, default=0, help="Physical GPU index for optional thermal guard")
-    parser.add_argument("--max-temp", type=float, default=75.0, help="Cool down below this temp (C) before each config (0=disable)")
+    parser.add_argument(
+        "--phys-gpu",
+        type=int,
+        default=0,
+        help="Physical GPU index for optional thermal guard",
+    )
+    parser.add_argument(
+        "--max-temp",
+        type=float,
+        default=75.0,
+        help="Cool down below this temp (C) before each config (0=disable)",
+    )
     parser.add_argument("--out-json", type=Path, default=HERE / "bench_multibatch.json")
     args = parser.parse_args()
 
     dev = torch.device("cuda:0")
     tokenizer = AutoTokenizer.from_pretrained(args.target)
-    target = AutoModelForCausalLM.from_pretrained(
-        args.target, attn_implementation="sdpa", dtype=torch.bfloat16
-    ).to(dev).eval()
+    target = (
+        AutoModelForCausalLM.from_pretrained(
+            args.target, attn_implementation="sdpa", dtype=torch.bfloat16
+        )
+        .to(dev)
+        .eval()
+    )
     dflash_w16 = load_ckpt(args.dflash_w16, dev)
     dedit_w16 = load_ckpt(args.dedit_w16, dev)
     dedit_w32 = load_ckpt(args.dedit_w32, dev)
@@ -254,22 +309,34 @@ def main() -> None:
 
     for B in args.batches:
         if len(all_prompts) % B != 0:
-            raise ValueError(f"--num-prompts ({len(all_prompts)}) must be divisible by batch size B={B}")
+            raise ValueError(
+                f"--num-prompts ({len(all_prompts)}) must be divisible by batch size B={B}"
+            )
         n_batches = len(all_prompts) // B
         groups = [all_prompts[i * B : (i + 1) * B] for i in range(n_batches)]
 
-        tg = BatchedFastTarget(target, dedit_w32.target_layer_ids, batch_size=B, max_len=args.max_len)
+        tg = BatchedFastTarget(
+            target, dedit_w32.target_layer_ids, batch_size=B, max_len=args.max_len
+        )
         for w in (1, 16, 32):
             tg.capture(w)
 
         _wait_until_cool(args.phys_gpu, args.max_temp)
         _ = run_batched_ar(tg, groups[0], steps=32, stop_id=tokenizer.eos_token_id)
-        ar_runs = [run_batched_ar(tg, grp, steps=args.min_tokens, stop_id=tokenizer.eos_token_id) for grp in groups]
+        ar_runs = [
+            run_batched_ar(
+                tg, grp, steps=args.min_tokens, stop_id=tokenizer.eos_token_id
+            )
+            for grp in groups
+        ]
         ar_tot = st.mean([r["total_tok_s"] for r in ar_runs])
         ar_step = st.mean([r["step_ms"] for r in ar_runs])
 
         print(f"\n{'='*96}", flush=True)
-        print(f"HETEROGENEOUS MULTI-BATCH B = {B} ({n_batches}x{B}={len(all_prompts)} prompts, {args.precision.upper()}, AR={ar_tot:.1f} tok/s)", flush=True)
+        print(
+            f"HETEROGENEOUS MULTI-BATCH B = {B} ({n_batches}x{B}={len(all_prompts)} prompts, {args.precision.upper()}, AR={ar_tot:.1f} tok/s)",
+            flush=True,
+        )
         print(f"{'='*96}", flush=True)
         header = f"{'Method':20s} | {'tau':>5s} | {'Draft':>6s} | {'Verify':>6s} | {'Tot tok/s':>9s} | {'x AR':>5s} | {'vs DFlash':>9s}"
         print(header)
@@ -283,16 +350,31 @@ def main() -> None:
         if B <= 2:
             configs.append(("FastDEdit W32 P2", dedit_w32, 32, 2))
 
-        b_res = {"n_batches": n_batches, "ar_total_tok_s": ar_tot, "ar_step_ms": ar_step, "cells": {}}
+        b_res = {
+            "n_batches": n_batches,
+            "ar_total_tok_s": ar_tot,
+            "ar_step_ms": ar_step,
+            "cells": {},
+        }
         df_tot = None
         for label, mdl, W, npass in configs:
             _wait_until_cool(args.phys_gpu, args.max_temp)
             fd = BatchedFastDEditDrafter(
-                mdl, target, batch_size=B, block_size=W, max_len=args.max_len,
-                num_passes=npass, precision=args.precision,
+                mdl,
+                target,
+                batch_size=B,
+                block_size=W,
+                max_len=args.max_len,
+                num_passes=npass,
+                precision=args.precision,
             )
-            _ = run_batched_spec(fd, tg, groups[0], min_tokens_per_req=64, stop_id=tokenizer.eos_token_id)
-            runs = [run_batched_spec(fd, tg, grp, args.min_tokens, tokenizer.eos_token_id) for grp in groups]
+            _ = run_batched_spec(
+                fd, tg, groups[0], min_tokens_per_req=64, stop_id=tokenizer.eos_token_id
+            )
+            runs = [
+                run_batched_spec(fd, tg, grp, args.min_tokens, tokenizer.eos_token_id)
+                for grp in groups
+            ]
             tot_s = st.mean([r["total_tok_s"] for r in runs])
             tau = st.mean([r["tau"] for r in runs])
             dm = st.mean([r["draft_ms"] for r in runs])

@@ -15,7 +15,15 @@ from transformers import AutoTokenizer
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-SUITES = ["gsm8k", "math500", "aime25", "humaneval", "mbpp", "livecodebench", "mt-bench"]
+SUITES = [
+    "gsm8k",
+    "math500",
+    "aime25",
+    "humaneval",
+    "mbpp",
+    "livecodebench",
+    "mt-bench",
+]
 
 
 def ci95(vals: list[float]) -> tuple[float, float]:
@@ -28,14 +36,23 @@ def ci95(vals: list[float]) -> tuple[float, float]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Unified SGLang E2E benchmark across all 7 suites")
-    parser.add_argument("--model", default="Qwen/Qwen3-4B", help="Target HF repo ID or local path")
+    parser = argparse.ArgumentParser(
+        description="Unified SGLang E2E benchmark across all 7 suites"
+    )
+    parser.add_argument(
+        "--model", default="Qwen/Qwen3-4B", help="Target HF repo ID or local path"
+    )
     parser.add_argument(
         "--manifest",
         type=Path,
         default=REPO / "dedit" / "eval" / "qwen3-4b" / "manifests" / "screen.json",
     )
-    parser.add_argument("--prompts-per-suite", type=int, default=4, help="Prompts per suite (4 x 7 = 28)")
+    parser.add_argument(
+        "--prompts-per-suite",
+        type=int,
+        default=4,
+        help="Prompts per suite (4 x 7 = 28)",
+    )
     parser.add_argument("--max-new-tokens", type=int, default=512)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 2, 4, 8, 16])
@@ -62,8 +79,14 @@ def main() -> None:
         mem_fraction_static=0.75,
         disable_radix_cache=True,
     )
-    sampling = {"temperature": 0.0, "max_new_tokens": args.max_new_tokens, "ignore_eos": False}
-    _ = llm.generate(prompts[:1], {"temperature": 0.0, "max_new_tokens": 64, "ignore_eos": False})
+    sampling = {
+        "temperature": 0.0,
+        "max_new_tokens": args.max_new_tokens,
+        "ignore_eos": False,
+    }
+    _ = llm.generate(
+        prompts[:1], {"temperature": 0.0, "max_new_tokens": 64, "ignore_eos": False}
+    )
 
     results = {
         "model": args.model,
@@ -72,7 +95,10 @@ def main() -> None:
         "repeats": args.repeats,
         "batches": {},
     }
-    print(f"SGLang unified E2E benchmark (n={len(prompts)}, EOS enabled, {args.repeats} repeats)", flush=True)
+    print(
+        f"SGLang unified E2E benchmark (n={len(prompts)}, EOS enabled, {args.repeats} repeats)",
+        flush=True,
+    )
     print(f"{'Batch B':>8s} | {'E2E tok/s (95% CI)':>20s}")
     print("-" * 34)
 
@@ -88,7 +114,11 @@ def main() -> None:
             runs.append(tot_tok / dt)
         mean_tps, ci = ci95(runs)
         print(f"{B:8d} | {mean_tps:9.1f} ± {ci:6.1f}", flush=True)
-        results["batches"][str(B)] = {"e2e_tok_s": mean_tps, "e2e_ci95": ci, "runs": runs}
+        results["batches"][str(B)] = {
+            "e2e_tok_s": mean_tps,
+            "e2e_ci95": ci,
+            "runs": runs,
+        }
 
     llm.shutdown()
     args.out_json.write_text(json.dumps(results, indent=2) + "\n")
