@@ -1,251 +1,447 @@
 #!/usr/bin/env python3
-"""Comprehensive 7-suite full-CUDA-Graph benchmark for FastDEdit.
+"""Unified 7-suite single-request benchmark for FastDEdit, Fast DFlash, and FastDomino.
 
-Evaluates both:
-  (A) StandardGraphedTarget (rebuttal target_graph.py, ~9.3 ms verify)
-  (B) FastGraphedTarget (fused BF16 single-graph target, ~3.9 ms verify)
-
-Compares AR, same-discipline optimized DFlash W16, Domino W16, Baseline DEdit W32,
-and FastDEdit W32 (BF16 exact and FP8 lossless, full vocabulary),
-reporting macro-average tau, per-round Draft/Verify/Round latency, throughput,
-speedup vs AR, speedup vs P1, and exact lossless output parity.
+Reproduces the Default Target (StandardGraphedTarget) and Optimized Target
+(FastGraphedTarget, deterministic fixed_chunk=256) single-request tables in
+README.md and dedit/fast_infer/README.md across all 7 official suites
+(28 prompts x up to 512 tokens, greedy decoding, full 152K vocabulary).
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import os
+import math
 import statistics as st
+import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import Optional
 
+import sgl_kernel
 import torch
-from safetensors.torch import load_file
-from transformers import AutoConfig, AutoModel, AutoModelForCausalLM, AutoTokenizer
+import torch.nn.functional as F
+import triton
+import triton.language as tl
+from transformers import AutoModel, AutoModelForCausalLM, AutoTokenizer
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-DFLASH_REPO = Path(os.environ.get("UE_PINNED_REPO", REPO / "vendor" / "dflash"))
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(REPO / "dedit" / "scripts"))
-sys.path.insert(0, str(REPO / "dedit" / "repro" / "rebuttal_stop_online"))
-sys.path.insert(0, str(REPO / "dedit" / "repro" / "rebuttal_window_matched"))
-if DFLASH_REPO.exists():
-    sys.path.insert(0, str(DFLASH_REPO))
 
-import dflash.model as pm  # noqa: E402
-from dedit_graphed_multipass import GraphedMultiPass  # noqa: E402
-from dedit_graphed_onepass import GraphedOnePass  # noqa: E402
-try:
-    from domino_official_port import DominoGraphedRefiner, build_domino_class, domino_refine  # noqa: E402
-except ImportError:
-    DominoGraphedRefiner = build_domino_class = domino_refine = None  # type: ignore
-from fast_drafter import FastDEditDrafter  # noqa: E402
-from fast_target import FastGraphedTarget  # noqa: E402
+from fast_drafter import FastDEditDrafter, _FastDraftLayer  # noqa: E402
+from fast_target import FastGraphedTarget, StandardGraphedTarget  # noqa: E402
 from generate import ar_generate_fast, fast_dedit_generate  # noqa: E402
-try:
-    from target_graph import GraphedTarget  # noqa: E402
-except ImportError:
-    GraphedTarget = None  # type: ignore
+from kernels import (  # noqa: E402
+    FastLinear,
+    fast_argmax_2d,
+    flash_gqa_attn,
+    fused_add_rmsnorm_fp8_quant,
+    fused_rmsnorm_fp8_quant,
+    fused_silu_mul_fp8_quant,
+    k_norm_rope_scatter_prefill,
+    precompute_cos_sin,
+    qk_norm_rope_scatter_edit,
+    qk_norm_rope_scatter_pass1,
+)
 
 SUITES = ["gsm8k", "math500", "aime25", "humaneval", "mbpp", "livecodebench", "mt-bench"]
 
 
-def tok_sha(ids: list[int]) -> str:
-    return hashlib.sha256(",".join(str(x) for x in ids).encode()).hexdigest()
+def ci95(vals: list[float]) -> tuple[float, float]:
+    mean = st.mean(vals)
+    if len(vals) < 2:
+        return mean, 0.0
+    sd = st.stdev(vals)
+    t_crit = {2: 12.706, 3: 4.303, 4: 3.182, 5: 2.776}.get(len(vals), 1.96)
+    return mean, t_crit * sd / math.sqrt(len(vals))
 
 
-def load_dflash_ckpt(ckpt_dir: Path, device: torch.device, is_domino: bool = False):
-    cfg = AutoConfig.from_pretrained(ckpt_dir, trust_remote_code=True)
-    if is_domino:
-        model = build_domino_class(pm)(cfg)
-    else:
-        model = pm.DFlashDraftModel(cfg)
-    state = load_file(str(ckpt_dir / "model.safetensors"), device="cpu")
-    missing, unexpected = model.load_state_dict(state, strict=True)
-    if missing or unexpected:
-        raise RuntimeError(f"strict load failed: {missing=}, {unexpected=}")
-    model.config._attn_implementation = "sdpa"
-    return model.to(device=device, dtype=torch.bfloat16).eval()
+def _query_gpu(phys_gpu: int) -> tuple[float, int, bool]:
+    try:
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                f"--id={phys_gpu}",
+                "--query-gpu=temperature.gpu,clocks.gr,clocks_throttle_reasons.sw_thermal_slowdown",
+                "--format=csv,noheader,nounits",
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        p = [x.strip() for x in out.split(",")]
+        return float(p[0]), int(float(p[1])), p[2].lower() == "active"
+    except Exception:
+        return 0.0, 0, False
 
 
-@torch.inference_mode()
-def run_baseline_dedit(model, target, graphed, tg, input_ids, max_new_tokens, stop_ids, block_size, num_passes):
-    _cuda_time = pm._cuda_time
-    dev = input_ids.device
-    n_in = input_ids.shape[1]
-    max_length = n_in + max_new_tokens
-    output_ids = torch.full((1, max_length + block_size), model.mask_token_id, dtype=torch.long, device=dev)
-    draft_cache = graphed.cache
-    draft_cache._len = 0
-    tg.reset()
+def _wait_cool(phys_gpu: int, max_temp: float, timeout_s: float = 90.0) -> None:
+    if max_temp <= 0:
+        return
+    t0 = time.time()
+    while True:
+        t, _, thr = _query_gpu(phys_gpu)
+        if t == 0.0 or (t <= max_temp and not thr):
+            return
+        if time.time() - t0 >= timeout_s:
+            return
+        time.sleep(2.0)
 
-    nxt, target_hidden = tg.prefill(input_ids)
-    output_ids[:, :n_in] = input_ids
-    output_ids[:, n_in : n_in + 1] = nxt[:, -1:]
 
-    decode_start = _cuda_time()
-    acceptance_lengths = []
-    start = n_in
-    draft_prefill = True
-    draft_events, verify_events = [], []
-    stop_set = set(stop_ids)
+@triton.jit
+def _add_argmax_stage1(
+    a_ptr, b_ptr, part_val_ptr, part_idx_ptr,
+    V: tl.constexpr, BLOCK_V: tl.constexpr, NUM_SPLITS: tl.constexpr,
+):
+    split = tl.program_id(0)
+    chunk = tl.cdiv(V, NUM_SPLITS)
+    v_start = split * chunk
+    v_end = tl.minimum(v_start + chunk, V)
+    best_v = -1e30
+    best_i = 0
+    for off in range(v_start, v_end, BLOCK_V):
+        offs = off + tl.arange(0, BLOCK_V)
+        mask = offs < v_end
+        va = tl.load(a_ptr + offs, mask=mask, other=-1e30).to(tl.float32)
+        vb = tl.load(b_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        vals = va + vb
+        cur_max = tl.max(vals, axis=0)
+        if cur_max > best_v:
+            best_v = cur_max
+            is_max = (vals == cur_max) & mask
+            best_i = tl.min(tl.where(is_max, offs, V), axis=0)
+    tl.store(part_val_ptr + split, best_v)
+    tl.store(part_idx_ptr + split, best_i)
 
-    while start < max_length:
-        block_output_ids = output_ids[:, start : start + block_size].clone()
-        ctx = target_hidden.shape[1]
-        if ctx <= block_size + 1 and not draft_prefill:
-            ds, de = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            ds.record()
-            preds = (
-                graphed.draft(target_hidden, block_output_ids, start)
-                if num_passes == 1
-                else graphed.refine(target_hidden, block_output_ids, start)
-            )
-            de.record()
-            draft_events.append((ds, de))
-        else:
-            cache_len = draft_cache.get_seq_length()
-            span_idx = torch.arange(cache_len, start + block_size, device=dev)
-            graphed.mask.fill_(graphed.neg)
-            graphed.mask[..., : start + block_size].zero_()
-            h1 = model(
-                target_hidden=target_hidden,
-                noise_embedding=target.model.embed_tokens(block_output_ids),
-                position_ids=span_idx.unsqueeze(0),
-                attention_mask=graphed.mask,
-                past_key_values=draft_cache,
-                use_cache=True,
-                cache_position=span_idx,
-                is_causal=False,
-            )
-            preds = target.lm_head(h1[:, 1 - block_size :, :]).argmax(dim=-1)
-            if draft_prefill:
-                draft_prefill = False
-                decode_start = _cuda_time()
-            for _ in range(1, num_passes):
-                nb = block_output_ids.clone()
-                nb[:, 1:] = preds
-                h = model(
-                    target_hidden=target_hidden,
-                    noise_embedding=target.model.embed_tokens(nb),
-                    position_ids=span_idx.unsqueeze(0),
-                    attention_mask=graphed.mask,
-                    past_key_values=draft_cache,
-                    use_cache=True,
-                    cache_position=span_idx,
-                    is_causal=False,
+
+@triton.jit
+def _add_argmax_stage2(part_val_ptr, part_idx_ptr, out_ptr, NUM_SPLITS: tl.constexpr):
+    offs = tl.arange(0, NUM_SPLITS)
+    vals = tl.load(part_val_ptr + offs)
+    idxs = tl.load(part_idx_ptr + offs)
+    max_v = tl.max(vals, axis=0)
+    is_max = vals == max_v
+    best_i = tl.min(tl.where(is_max, idxs, 2147483647), axis=0)
+    tl.store(out_ptr, best_i.to(tl.int64))
+
+
+def _fast_add_argmax_1d(a: torch.Tensor, b: torch.Tensor, pv: torch.Tensor, pi: torch.Tensor, out: torch.Tensor, num_splits: int = 32):
+    V = a.numel()
+    _add_argmax_stage1[(num_splits,)](a, b, pv, pi, V=V, BLOCK_V=2048, NUM_SPLITS=num_splits, num_warps=8)
+    _add_argmax_stage2[(1,)](pv, pi, out, NUM_SPLITS=num_splits, num_warps=1)
+    return out
+
+
+class FastDominoDrafter:
+    """Single-CUDA-Graph kernel-optimized Domino drafter (same Triton backbone as FastDEdit)."""
+
+    def __init__(self, draft_model, target_model, max_len: int = 3072, precision: str = "bf16", num_kv_splits: int = 16):
+        self.model = draft_model
+        self.block_size = int(draft_model.block_size)
+        self.verify_width = self.block_size + 1
+        self.max_len = int(max_len)
+        self.precision = precision
+        self.num_kv_splits = int(num_kv_splits)
+        self.mask_token_id = int(draft_model.mask_token_id)
+        self.target_layer_ids = [int(x) for x in draft_model.target_layer_ids]
+
+        cfg = draft_model.config
+        self.num_layers = int(cfg.num_hidden_layers)
+        self.hidden_size = int(cfg.hidden_size)
+        self.intermediate_size = int(cfg.intermediate_size)
+        self.num_q_heads = int(cfg.num_attention_heads)
+        self.num_kv_heads = int(cfg.num_key_value_heads)
+        self.head_dim = int(getattr(cfg, "head_dim", cfg.hidden_size // cfg.num_attention_heads))
+        self.kv_groups = self.num_q_heads // self.num_kv_heads
+        self.eps = float(cfg.rms_norm_eps)
+        self.rope_theta = float(getattr(cfg, "rope_theta", 1_000_000.0))
+        self.th_width = len(self.target_layer_ids) * int(target_model.config.hidden_size)
+        self.emb_dim = int(draft_model.emb_dim)
+        self.gru_hidden_dim = int(draft_model.gru_hidden_dim)
+
+        dev = next(draft_model.parameters()).device
+        self.dev = dev
+        self.dtype = torch.bfloat16
+
+        self.embed_weight = target_model.model.embed_tokens.weight.detach().contiguous()
+        self.target_embed = target_model.model.embed_tokens
+        self.target_head = target_model.lm_head
+        self.lm_head = FastLinear(target_model.lm_head.weight.detach(), precision=precision)
+        self.fc = FastLinear(draft_model.fc.weight, precision=precision)
+        self.hidden_norm_w = draft_model.hidden_norm.weight.detach().contiguous()
+        self.final_norm_w = draft_model.norm.weight.detach().contiguous()
+        self.prefix_gru = draft_model.prefix_gru
+        self.proj0 = FastLinear(draft_model.embed_proj[0].weight.detach(), precision="bf16")
+        self.proj2 = FastLinear(draft_model.embed_proj[2].weight.detach(), precision=precision)
+
+        self.layers: list[_FastDraftLayer] = []
+        for layer in draft_model.layers:
+            attn, mlp = layer.self_attn, layer.mlp
+            self.layers.append(
+                _FastDraftLayer(
+                    input_norm_w=layer.input_layernorm.weight.detach().contiguous(),
+                    post_norm_w=layer.post_attention_layernorm.weight.detach().contiguous(),
+                    q_norm_w=attn.q_norm.weight.detach().contiguous(),
+                    k_norm_w=attn.k_norm.weight.detach().contiguous(),
+                    qkv_proj=FastLinear(torch.cat([attn.q_proj.weight, attn.k_proj.weight, attn.v_proj.weight], 0), precision),
+                    kv_proj=FastLinear(torch.cat([attn.k_proj.weight, attn.v_proj.weight], 0), precision),
+                    o_proj=FastLinear(attn.o_proj.weight, precision),
+                    gate_up_proj=FastLinear(torch.cat([mlp.gate_proj.weight, mlp.up_proj.weight], 0), precision),
+                    down_proj=FastLinear(mlp.down_proj.weight, precision),
                 )
-                preds = target.lm_head(h[:, 1 - block_size :, :]).argmax(dim=-1)
-        draft_cache.crop(start)
-        block_output_ids[:, 1:] = preds
+            )
 
-        vs, ve = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-        vs.record()
-        posterior, feat = tg.verify(block_output_ids, start)
-        ve.record()
-        verify_events.append((vs, ve))
+        self.cos, self.sin = precompute_cos_sin(max_len, self.head_dim, self.rope_theta, dev)
+        self.k_cache = [torch.zeros(max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev) for _ in range(self.num_layers)]
+        self.v_cache = [torch.zeros(max_len, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=dev) for _ in range(self.num_layers)]
 
-        a = int((block_output_ids[:, 1:] == posterior[:, :-1]).cumprod(dim=1).sum(dim=1)[0].item())
-        output_ids[:, start : start + a + 1] = block_output_ids[:, : a + 1]
-        output_ids[:, start + a + 1] = posterior[:, a]
-        old_start = start
-        start += a + 1
-        acceptance_lengths.append(a + 1)
-        target_hidden = feat[:, : a + 1, :].clone()
-        if any(int(t) in stop_set for t in output_ids[0, old_start : start + 1].tolist()):
-            break
+        W = self.block_size
+        self.feat_buf = torch.zeros(self.verify_width, self.th_width, dtype=self.dtype, device=dev)
+        self.anchor_buf = torch.zeros(1, dtype=torch.long, device=dev)
+        self.meta_gpu = torch.zeros(3, dtype=torch.int32, device=dev)
+        self.meta_cpu = torch.zeros(3, dtype=torch.int32, pin_memory=True)
+        self.mask_block_const = torch.full((W,), self.mask_token_id, dtype=torch.long, device=dev)
+        self.block_buf = torch.full((W,), self.mask_token_id, dtype=torch.long, device=dev)
+        self.out_verify_buf = torch.full((1, self.verify_width), self.mask_token_id, dtype=torch.long, device=dev)
 
-    out = output_ids[:, : min(start + 1, max_length)]
-    st_t = torch.tensor(stop_ids, device=dev)
-    idx = torch.isin(out[0, n_in:], st_t).nonzero(as_tuple=True)[0]
-    if idx.numel() > 0:
-        out = out[:, : n_in + int(idx[0].item()) + 1]
-    n_out = out.shape[1] - n_in
-    dt = _cuda_time() - decode_start
-    return {
-        "ids": out[0, n_in:].tolist(),
-        "n_out": n_out,
-        "tpot": dt / n_out,
-        "tau": st.mean(acceptance_lengths),
-        "draft_ms": st.mean([s.elapsed_time(e) for s, e in draft_events]) if draft_events else 0.0,
-        "verify_ms": st.mean([s.elapsed_time(e) for s, e in verify_events]) if verify_events else 0.0,
-    }
+        self._q_buf = torch.empty(W, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev)
+        self._attn_out = torch.empty(W, self.num_q_heads, self.head_dim, dtype=self.dtype, device=dev)
+        self._mid_o = torch.empty(self.num_kv_heads, num_kv_splits, W * self.kv_groups, self.head_dim, dtype=torch.float32, device=dev)
+        self._mid_lse = torch.empty(self.num_kv_heads, num_kv_splits, W * self.kv_groups, dtype=torch.float32, device=dev)
+        self._x_norm = torch.empty(W, self.hidden_size, dtype=self.dtype, device=dev)
+        self._th_norm = torch.empty(self.verify_width, self.hidden_size, dtype=self.dtype, device=dev)
+        self._mlp_act = torch.empty(W, self.intermediate_size, dtype=self.dtype, device=dev)
+
+        self._fp8_h_q = torch.empty(W, self.hidden_size, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_h_s = torch.empty(W, 1, dtype=torch.float32, device=dev)
+        self._fp8_th_q = torch.empty(self.verify_width, self.hidden_size, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_th_s = torch.empty(self.verify_width, 1, dtype=torch.float32, device=dev)
+        self._fp8_o_q = torch.empty(W, self.num_q_heads * self.head_dim, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_o_s = torch.empty(W, 1, dtype=torch.float32, device=dev)
+        self._fp8_m_q = torch.empty(W, self.intermediate_size, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_m_s = torch.empty(W, 1, dtype=torch.float32, device=dev)
+        self._fp8_fc_q = torch.empty(self.verify_width, self.th_width, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_fc_s = torch.empty(self.verify_width, 1, dtype=torch.float32, device=dev)
+        self._fp8_p2_q = torch.empty(1, self.emb_dim, dtype=torch.float8_e4m3fn, device=dev)
+        self._fp8_p2_s = torch.empty(1, 1, dtype=torch.float32, device=dev)
+
+        self._arg1_pv = torch.empty(1, 32, dtype=torch.float32, device=dev)
+        self._arg1_pi = torch.empty(1, 32, dtype=torch.int32, device=dev)
+        self._add_pv = torch.empty(32, dtype=torch.float32, device=dev)
+        self._add_pi = torch.empty(32, dtype=torch.int32, device=dev)
+        self._tok_tmp = torch.empty(1, dtype=torch.long, device=dev)
+        self._pair_ids = torch.empty(2, dtype=torch.long, device=dev)
+        self._cat_buf = torch.empty(1, self.hidden_size + self.gru_hidden_dim, dtype=self.dtype, device=dev)
+        self._capture_graph()
+
+    def _body(self) -> None:
+        W = self.block_size
+        self.block_buf.copy_(self.mask_block_const)
+        self.block_buf[:1].copy_(self.anchor_buf)
+        residual = F.embedding(self.block_buf, self.embed_weight)
+        if self.precision == "fp8":
+            th_raw = self.fc(self.feat_buf, self._fp8_fc_q, self._fp8_fc_s)
+            fused_rmsnorm_fp8_quant(th_raw, self.hidden_norm_w, self._fp8_th_q, self._fp8_th_s, self.eps)
+            fused_rmsnorm_fp8_quant(residual, self.layers[0].input_norm_w, self._fp8_h_q, self._fp8_h_s, self.eps)
+            for idx, layer in enumerate(self.layers):
+                qkv_noise = layer.qkv_proj.forward_quantized(self._fp8_h_q, self._fp8_h_s)
+                kv_ctx = layer.kv_proj.forward_quantized(self._fp8_th_q, self._fp8_th_s)
+                qk_norm_rope_scatter_pass1(
+                    qkv_noise, kv_ctx, layer.q_norm_w, layer.k_norm_w, self.cos, self.sin,
+                    self._q_buf, self.k_cache[idx], self.v_cache[idx], self.meta_gpu,
+                    self.eps, self.num_q_heads, self.num_kv_heads, self.head_dim,
+                )
+                flash_gqa_attn(self._q_buf, self.k_cache[idx], self.v_cache[idx], self.meta_gpu, self._mid_o, self._mid_lse, self._attn_out, is_causal=False, num_splits=self.num_kv_splits)
+                o_out = layer.o_proj(self._attn_out.view(W, self.num_q_heads * self.head_dim), self._fp8_o_q, self._fp8_o_s)
+                fused_add_rmsnorm_fp8_quant(o_out, residual, layer.post_norm_w, self._fp8_h_q, self._fp8_h_s, self.eps)
+                gu = layer.gate_up_proj.forward_quantized(self._fp8_h_q, self._fp8_h_s)
+                fused_silu_mul_fp8_quant(gu, self._fp8_m_q, self._fp8_m_s)
+                mlp_out = layer.down_proj.forward_quantized(self._fp8_m_q, self._fp8_m_s)
+                if idx + 1 < self.num_layers:
+                    fused_add_rmsnorm_fp8_quant(mlp_out, residual, self.layers[idx + 1].input_norm_w, self._fp8_h_q, self._fp8_h_s, self.eps)
+                else:
+                    sgl_kernel.fused_add_rmsnorm(mlp_out, residual, self.final_norm_w, self.eps)
+                    h_final = mlp_out
+            base = self.lm_head(h_final, self._fp8_h_q, self._fp8_h_s)
+        else:
+            th_raw = self.fc(self.feat_buf)
+            sgl_kernel.rmsnorm(th_raw, self.hidden_norm_w, self.eps, out=self._th_norm)
+            sgl_kernel.rmsnorm(residual, self.layers[0].input_norm_w, self.eps, out=self._x_norm)
+            x_norm = self._x_norm
+            for idx, layer in enumerate(self.layers):
+                qkv_noise = layer.qkv_proj(x_norm)
+                kv_ctx = layer.kv_proj(self._th_norm)
+                qk_norm_rope_scatter_pass1(
+                    qkv_noise, kv_ctx, layer.q_norm_w, layer.k_norm_w, self.cos, self.sin,
+                    self._q_buf, self.k_cache[idx], self.v_cache[idx], self.meta_gpu,
+                    self.eps, self.num_q_heads, self.num_kv_heads, self.head_dim,
+                )
+                flash_gqa_attn(self._q_buf, self.k_cache[idx], self.v_cache[idx], self.meta_gpu, self._mid_o, self._mid_lse, self._attn_out, is_causal=False, num_splits=self.num_kv_splits)
+                o_out = layer.o_proj(self._attn_out.view(W, self.num_q_heads * self.head_dim))
+                sgl_kernel.fused_add_rmsnorm(o_out, residual, layer.post_norm_w, self.eps)
+                gu = layer.gate_up_proj(o_out)
+                sgl_kernel.silu_and_mul(gu, out=self._mlp_act)
+                mlp_out = layer.down_proj(self._mlp_act)
+                next_norm_w = self.layers[idx + 1].input_norm_w if idx + 1 < self.num_layers else self.final_norm_w
+                sgl_kernel.fused_add_rmsnorm(mlp_out, residual, next_norm_w, self.eps)
+                x_norm = mlp_out
+            h_final = x_norm
+            base = self.lm_head(h_final)
+
+        self.out_verify_buf[0, :1].copy_(self.anchor_buf)
+        fast_argmax_2d(base[:1], self._arg1_pv, self._arg1_pi, self._tok_tmp, num_splits=32)
+        self.out_verify_buf[0, 1:2].copy_(self._tok_tmp)
+        self._pair_ids[:1].copy_(self.anchor_buf)
+        self._pair_ids[1:].copy_(self._tok_tmp)
+        _, state = self.prefix_gru(F.embedding(self._pair_ids, self.embed_weight).unsqueeze(0))
+        H = self.hidden_size
+        for j in range(1, W):
+            self._cat_buf[0, :H].copy_(h_final[j])
+            self._cat_buf[0, H:].copy_(state[0, 0])
+            mid = F.silu(self.proj0(self._cat_buf))
+            bias = self.proj2(mid, self._fp8_p2_q, self._fp8_p2_s) if self.precision == "fp8" else self.proj2(mid)
+            _fast_add_argmax_1d(base[j], bias[0], self._add_pv, self._add_pi, self._tok_tmp, num_splits=32)
+            self.out_verify_buf[0, j + 1 : j + 2].copy_(self._tok_tmp)
+            if j + 1 < W:
+                _, state = self.prefix_gru(F.embedding(self._tok_tmp, self.embed_weight).unsqueeze(0), state)
+
+    @torch.inference_mode()
+    def _capture_graph(self) -> None:
+        self.meta_gpu[0] = 0
+        self.meta_gpu[1] = 1
+        self.meta_gpu[2] = 1
+        self.anchor_buf.zero_()
+        self.feat_buf.zero_()
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):
+            for _ in range(3):
+                self._body()
+        torch.cuda.current_stream().wait_stream(side)
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g):
+            self._body()
+        self._graph = g
+
+    @torch.inference_mode()
+    def prefill_block0(self, target_hidden: torch.Tensor, anchor_id: torch.Tensor, start: int) -> torch.Tensor:
+        W = self.block_size
+        th_2d = target_hidden.squeeze(0).contiguous()
+        n_in = th_2d.shape[0]
+        th_raw = self.fc(th_2d)
+        th_norm = sgl_kernel.rmsnorm(th_raw, self.hidden_norm_w, self.eps)
+        th_q = th_s = None
+        if self.precision == "fp8":
+            th_q = torch.empty((n_in, self.hidden_size), dtype=torch.float8_e4m3fn, device=self.dev)
+            th_s = torch.empty((n_in, 1), dtype=torch.float32, device=self.dev)
+            sgl_kernel.sgl_per_token_quant_fp8(th_norm, th_q, th_s)
+        self.meta_cpu[0] = 0
+        self.meta_cpu[1] = n_in
+        self.meta_cpu[2] = start
+        self.meta_gpu.copy_(self.meta_cpu, non_blocking=True)
+        self.anchor_buf.copy_(anchor_id.view(1))
+        self.block_buf.copy_(self.mask_block_const)
+        self.block_buf[:1].copy_(self.anchor_buf)
+        residual = F.embedding(self.block_buf, self.embed_weight)
+        x_norm = self._x_norm
+        sgl_kernel.rmsnorm(residual, self.layers[0].input_norm_w, self.eps, out=x_norm)
+        for idx, layer in enumerate(self.layers):
+            kv_ctx = layer.kv_proj.forward_quantized(th_q, th_s) if self.precision == "fp8" else layer.kv_proj(th_norm)
+            k_norm_rope_scatter_prefill(kv_ctx, layer.k_norm_w, self.cos, self.sin, self.k_cache[idx], self.v_cache[idx], 0, self.eps, self.num_kv_heads, self.head_dim)
+            qkv_noise = layer.qkv_proj(x_norm, self._fp8_h_q, self._fp8_h_s)
+            qk_norm_rope_scatter_edit(qkv_noise, layer.q_norm_w, layer.k_norm_w, self.cos, self.sin, self._q_buf, self.k_cache[idx], self.v_cache[idx], self.meta_gpu, self.eps, self.num_q_heads, self.num_kv_heads, self.head_dim)
+            flash_gqa_attn(self._q_buf, self.k_cache[idx], self.v_cache[idx], self.meta_gpu, self._mid_o, self._mid_lse, self._attn_out, is_causal=False, num_splits=self.num_kv_splits)
+            o_out = layer.o_proj(self._attn_out.view(W, self.num_q_heads * self.head_dim), self._fp8_o_q, self._fp8_o_s)
+            sgl_kernel.fused_add_rmsnorm(o_out, residual, layer.post_norm_w, self.eps)
+            gu = layer.gate_up_proj(o_out, self._fp8_h_q, self._fp8_h_s)
+            sgl_kernel.silu_and_mul(gu, out=self._mlp_act)
+            mlp_out = layer.down_proj(self._mlp_act, self._fp8_m_q, self._fp8_m_s)
+            next_norm_w = self.layers[idx + 1].input_norm_w if idx + 1 < self.num_layers else self.final_norm_w
+            sgl_kernel.fused_add_rmsnorm(mlp_out, residual, next_norm_w, self.eps)
+            x_norm = mlp_out
+        base = self.target_head(x_norm.unsqueeze(0))
+        first = base[:, :1, :].argmax(dim=-1)
+        ids = [first]
+        _, state = self.prefix_gru(self.target_embed(torch.cat([anchor_id.view(1, 1), first], dim=1)))
+        for j in range(1, W):
+            bias = self.model.embed_proj(torch.cat([x_norm[j : j + 1].unsqueeze(0), state.transpose(0, 1)], dim=-1))
+            cur = (base[:, j : j + 1, :] + bias).argmax(dim=-1)
+            ids.append(cur)
+            if j + 1 < W:
+                _, state = self.prefix_gru(self.target_embed(cur), state)
+        preds = torch.cat(ids, dim=1)
+        self.out_verify_buf[0, :1].copy_(self.anchor_buf)
+        self.out_verify_buf[0, 1:].copy_(preds[0])
+        return self.out_verify_buf
+
+    @torch.inference_mode()
+    def draft_block(self, feat_full: torch.Tensor, anchor_id: torch.Tensor, old_start: int, ctx_len: int, start: int) -> torch.Tensor:
+        f2d = feat_full.squeeze(0)
+        if f2d.shape[0] == self.verify_width:
+            self.feat_buf.copy_(f2d)
+        else:
+            self.feat_buf[:ctx_len].copy_(f2d[:ctx_len])
+        self.anchor_buf.copy_(anchor_id.view(1))
+        self.meta_cpu[0] = old_start
+        self.meta_cpu[1] = ctx_len
+        self.meta_cpu[2] = start
+        self.meta_gpu.copy_(self.meta_cpu, non_blocking=True)
+        self._graph.replay()
+        return self.out_verify_buf
 
 
 @torch.inference_mode()
-def run_domino_w16(model, target, refiner, tg, input_ids, max_new_tokens, stop_ids):
-    """Domino W16 (shift_label: 16 proposals, verify width 17) on any GraphedTarget."""
-    _cuda_time = pm._cuda_time
+def run_fast_domino_prompt(drafter: FastDominoDrafter, verifier, input_ids: torch.Tensor, max_new_tokens: int, stop_ids: list[int]):
     dev = input_ids.device
-    block_size = 16
-    verify_w = 17
+    W_v = drafter.verify_width
     n_in = input_ids.shape[1]
     max_length = n_in + max_new_tokens
-    output_ids = torch.full((1, max_length + verify_w), model.mask_token_id, dtype=torch.long, device=dev)
-    draft_cache = refiner.cache
-    draft_cache._len = 0
-    tg.reset()
-
-    nxt, target_hidden = tg.prefill(input_ids)
-    output_ids[:, :n_in] = input_ids
-    output_ids[:, n_in : n_in + 1] = nxt[:, -1:]
-
-    decode_start = _cuda_time()
-    acceptance_lengths = []
-    start = n_in
-    draft_prefill = True
-    draft_events, verify_events = [], []
     stop_set = set(stop_ids)
+    output_ids = torch.empty((1, max_length + W_v + 1), dtype=torch.long, device=dev)
+    verifier.reset()
 
-    while start < max_length:
-        noise = output_ids[:, start : start + block_size].clone()
-        ctx = target_hidden.shape[1]
-        if ctx <= verify_w + 1 and not draft_prefill:
-            ds, de = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            ds.record()
-            preds = refiner.draft(target_hidden, noise, start)
-            de.record()
-            draft_events.append((ds, de))
-        else:
-            cache_len = draft_cache.get_seq_length()
-            span = torch.arange(cache_len, start + block_size, device=dev)
-            refiner.mask.fill_(refiner.neg)
-            refiner.mask[..., : start + block_size].zero_()
-            h = model(
-                target_hidden=target_hidden,
-                noise_embedding=target.model.embed_tokens(noise),
-                position_ids=span.unsqueeze(0),
-                attention_mask=refiner.mask,
-                past_key_values=draft_cache,
-                use_cache=True,
-                cache_position=span,
-                is_causal=False,
-            )
-            preds = domino_refine(model, target.model.embed_tokens, target.lm_head, noise[:, :1], h[:, -block_size:, :])
-            if draft_prefill:
-                draft_prefill = False
-                decode_start = _cuda_time()
-        draft_cache.crop(start)
-        verify_blk = torch.cat([noise[:, :1], preds], dim=1)  # [1, 17]
+    torch.cuda.synchronize()
+    t_e2e_0 = time.perf_counter()
+    nxt, target_hidden = verifier.prefill(input_ids)
+    output_ids[:, :n_in] = input_ids
+    anchor = nxt[:, -1:].contiguous()
+    output_ids[:, n_in : n_in + 1] = anchor
+    start = n_in
+    verify_blk = drafter.prefill_block0(target_hidden, anchor, start)
+    torch.cuda.synchronize()
+    t_dec_0 = time.perf_counter()
 
-        vs, ve = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-        vs.record()
-        posterior, feat = tg.verify(verify_blk, start)
-        ve.record()
-        verify_events.append((vs, ve))
+    d_evs, v_evs, accs = [], [], []
+    vs, ve = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+    vs.record()
+    posterior, feat = verifier.verify(verify_blk, start)
+    ve.record()
+    v_evs.append((vs, ve))
 
-        a = int((verify_blk[:, 1:] == posterior[:, :-1]).cumprod(dim=1).sum(dim=1)[0].item())
-        output_ids[:, start : start + a + 1] = verify_blk[:, : a + 1]
-        output_ids[:, start + a + 1] = posterior[:, a]
+    while True:
+        a = int((verify_blk[0, 1:] == posterior[0, :-1]).cumprod(dim=0).sum().item())
+        accepted = a + 1
+        output_ids[0, start : start + accepted] = verify_blk[0, :accepted]
+        bonus = posterior[0, a : a + 1]
+        output_ids[0, start + accepted] = bonus[0]
         old_start = start
-        start += a + 1
-        acceptance_lengths.append(a + 1)
-        target_hidden = feat[:, : a + 1, :].clone()
+        start += accepted
+        accs.append(accepted)
         if any(int(t) in stop_set for t in output_ids[0, old_start : start + 1].tolist()):
             break
+        if start >= max_length:
+            break
+        ds, de = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        ds.record()
+        verify_blk = drafter.draft_block(feat, bonus, old_start, accepted, start)
+        de.record()
+        d_evs.append((ds, de))
+        vs, ve = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        vs.record()
+        posterior, feat = verifier.verify(verify_blk, start)
+        ve.record()
+        v_evs.append((vs, ve))
 
     out = output_ids[:, : min(start + 1, max_length)]
     st_t = torch.tensor(stop_ids, device=dev)
@@ -253,268 +449,221 @@ def run_domino_w16(model, target, refiner, tg, input_ids, max_new_tokens, stop_i
     if idx.numel() > 0:
         out = out[:, : n_in + int(idx[0].item()) + 1]
     n_out = out.shape[1] - n_in
-    dt = _cuda_time() - decode_start
+    torch.cuda.synchronize()
+    t_end = time.perf_counter()
     return {
-        "ids": out[0, n_in:].tolist(),
         "n_out": n_out,
-        "tpot": dt / n_out,
-        "tau": st.mean(acceptance_lengths),
-        "draft_ms": st.mean([s.elapsed_time(e) for s, e in draft_events]) if draft_events else 0.0,
-        "verify_ms": st.mean([s.elapsed_time(e) for s, e in verify_events]) if verify_events else 0.0,
+        "dec_s": t_end - t_dec_0,
+        "e2e_s": t_end - t_e2e_0,
+        "tau": st.mean(accs),
+        "draft_ms": st.mean([s.elapsed_time(e) for s, e in d_evs]) if d_evs else 0.0,
+        "verify_ms": st.mean([s.elapsed_time(e) for s, e in v_evs]),
+        "ids": out[0, n_in:].tolist(),
     }
+
+
+def load_hf_draft(ref: str, dev: torch.device):
+    return AutoModel.from_pretrained(ref, trust_remote_code=True, dtype=torch.bfloat16).to(dev).eval()
 
 
 @torch.inference_mode()
 def main() -> None:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="7-suite single-request benchmark for FastDEdit")
     parser.add_argument("--target", default="Qwen/Qwen3-4B", help="Target HF repo ID or local path")
-    parser.add_argument("--dedit-w32", default="liddlefish/Qwen3-4B-DEdit-800K-W32", help="DEdit W32 HF repo ID or local path")
     parser.add_argument("--dflash-w16", default="liddlefish/Qwen3-4B-DFlash-800K", help="DFlash W16 HF repo ID or local path")
-    parser.add_argument("--domino-w16", default=None, help="Optional Domino W16 local checkpoint dir")
-    parser.add_argument("--prompts-per-suite", type=int, default=4)
-    parser.add_argument("--max-new-tokens", type=int, default=1024)
-    parser.add_argument("--max-len", type=int, default=3584)
+    parser.add_argument("--dedit-w16", default="liddlefish/Qwen3-4B-DEdit-800K-W16", help="DEdit W16 HF repo ID or local path")
+    parser.add_argument("--dedit-w32", default="liddlefish/Qwen3-4B-DEdit-800K-W32", help="DEdit W32 HF repo ID or local path")
+    parser.add_argument("--domino-w16", default=None, help="Optional Domino W16 HF repo ID or local path")
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=REPO / "dedit" / "eval" / "qwen3-4b" / "manifests" / "screen.json",
+    )
+    parser.add_argument("--backends", nargs="+", choices=["standard", "fast"], default=["standard", "fast"])
+    parser.add_argument("--prompts-per-suite", type=int, default=4, help="Prompts per suite (4 x 7 = 28)")
+    parser.add_argument("--max-new-tokens", type=int, default=512)
+    parser.add_argument("--max-len", type=int, default=3072)
+    parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--phys-gpu", type=int, default=0)
+    parser.add_argument("--max-temp", type=float, default=76.0, help="Thermal guard threshold (C) for fast target (0=disable)")
     parser.add_argument("--out-json", type=Path, default=HERE / "bench_results_7suite.json")
     args = parser.parse_args()
 
     dev = torch.device("cuda:0")
-    print(f"Device: {torch.cuda.get_device_name(0)}", flush=True)
-    print("Loading target and drafter checkpoints...", flush=True)
+    print(f"Device: {torch.cuda.get_device_name(0)} | Target: {args.target}", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(args.target)
     target = AutoModelForCausalLM.from_pretrained(
         args.target, attn_implementation="sdpa", dtype=torch.bfloat16
     ).to(dev).eval()
-    dedit_w32 = (
-        load_dflash_ckpt(Path(args.dedit_w32), dev)
-        if Path(args.dedit_w32).is_dir()
-        else AutoModel.from_pretrained(args.dedit_w32, trust_remote_code=True, dtype=torch.bfloat16).to(dev).eval()
-    )
-    dflash_w16 = (
-        load_dflash_ckpt(Path(args.dflash_w16), dev)
-        if Path(args.dflash_w16).is_dir()
-        else AutoModel.from_pretrained(args.dflash_w16, trust_remote_code=True, dtype=torch.bfloat16).to(dev).eval()
-    )
-    domino_w16 = (
-        load_dflash_ckpt(Path(args.domino_w16), dev, is_domino=True)
-        if (args.domino_w16 and DominoGraphedRefiner is not None)
-        else None
-    )
+    dflash_w16 = load_hf_draft(args.dflash_w16, dev)
+    dedit_w16 = load_hf_draft(args.dedit_w16, dev)
+    dedit_w32 = load_hf_draft(args.dedit_w32, dev)
+    domino_w16 = load_hf_draft(args.domino_w16, dev) if args.domino_w16 else None
     stop_ids = [tokenizer.eos_token_id]
 
-    manifest = json.loads((REPO / "dedit/eval/qwen3-4b/manifests/screen.json").read_text())
-    prompts = []
+    manifest = json.loads(args.manifest.read_text())
+    prompts: list[tuple[str, torch.Tensor]] = []
     for suite in SUITES:
         for p in manifest["suites"][suite]["prompts"][: args.prompts_per_suite]:
-            msgs = [{"role": "user", "content": p["turns"][0]}]
             text = tokenizer.apply_chat_template(
-                msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False
+                [{"role": "user", "content": p["turns"][0]}],
+                tokenize=False,
+                add_generation_prompt=True,
+                enable_thinking=False,
             )
-            ids = tokenizer.encode(text, return_tensors="pt").to(dev)
-            prompts.append({"suite": suite, "orig_idx": p["original_index"], "ids": ids})
-    print(f"Loaded {len(prompts)} prompts ({args.prompts_per_suite}/suite x 7 suites), max_new_tokens={args.max_new_tokens}", flush=True)
+            prompts.append((suite, tokenizer.encode(text, return_tensors="pt").to(dev)))
 
-    # Ensure max_len is multiple of 256 for StandardGraphedTarget
     max_len = ((args.max_len + 255) // 256) * 256
+    specs = [
+        ("Fast DFlash W16 (BF16)", dflash_w16, 16, 1, "bf16"),
+        ("FastDEdit W16 P2 (BF16)", dedit_w16, 16, 2, "bf16"),
+        ("FastDEdit W32 P2 (BF16)", dedit_w32, 32, 2, "bf16"),
+        ("Fast DFlash W16 (FP8)", dflash_w16, 16, 1, "fp8"),
+        ("FastDEdit W16 P1 (FP8)", dedit_w16, 16, 1, "fp8"),
+        ("FastDEdit W16 P2 (FP8)", dedit_w16, 16, 2, "fp8"),
+        ("FastDEdit W32 P1 (FP8)", dedit_w32, 32, 1, "fp8"),
+        ("FastDEdit W32 P2 (FP8)", dedit_w32, 32, 2, "fp8"),
+        ("FastDEdit W32 P3 (FP8)", dedit_w32, 32, 3, "fp8"),
+    ]
 
-    all_results = {"device": torch.cuda.get_device_name(0), "n_prompts": len(prompts), "max_new_tokens": args.max_new_tokens, "settings": {}}
+    all_results = {
+        "device": torch.cuda.get_device_name(0),
+        "target": args.target,
+        "n_prompts": len(prompts),
+        "max_new_tokens": args.max_new_tokens,
+        "repeats": args.repeats,
+        "backends": {},
+    }
 
-    settings_list = [("fast_graphed_target", True)]
-    if GraphedTarget is not None:
-        settings_list.insert(0, ("standard_graphed_target", False))
-
-    for setting_key, use_fast_tg in settings_list:
-        print(f"\n{'='*96}", flush=True)
-        print(f"SETTING: {setting_key}", flush=True)
-        print(f"{'='*96}", flush=True)
-
-        if not use_fast_tg:
-            tg = GraphedTarget(target, pm.extract_context_feature, dedit_w32.target_layer_ids, max_len=max_len)
-        else:
-            tg = FastGraphedTarget(target, dedit_w32.target_layer_ids, max_len=max_len)
-        for w in [1, 16, 17, 32]:
+    for backend in args.backends:
+        use_fast = backend == "fast"
+        tg = (
+            FastGraphedTarget(target, dedit_w32.target_layer_ids, max_len=max_len, fixed_chunk=256)
+            if use_fast
+            else StandardGraphedTarget(target, dedit_w32.target_layer_ids, max_len=max_len)
+        )
+        widths = [1, 16, 32] + ([17] if domino_w16 is not None else [])
+        for w in widths:
             tg.capture(w)
 
-        # 1. AR baseline
-        _ = ar_generate_fast(tg, prompts[0]["ids"], 64, stop_ids)
-        ar_rows = []
-        for p in prompts:
-            r = ar_generate_fast(tg, p["ids"], args.max_new_tokens, stop_ids, record_events=True)
-            ar_rows.append({
-                "suite": p["suite"],
-                "tpot": r.time_per_output_token,
-                "step_ms": st.mean(r.step_ms),
-                "n_out": r.num_output_tokens,
-                "sha": tok_sha(r.output_ids[0, r.num_input_tokens:].tolist()),
-            })
-        ar_tpot = st.mean([r["tpot"] for r in ar_rows])
-        print(f"AR Baseline (w=1): {1/ar_tpot:.1f} tok/s ({ar_tpot*1000:.2f} ms/tok)", flush=True)
-
-        header = (
-            f"{'Method':28s} | {'tau':>5s} | {'Draft':>6s} | {'Verify':>6s} | "
-            f"{'Round':>6s} | {'tok/s':>7s} | {'x AR':>5s} | {'vs P1':>7s} | {'W32Par':>6s}"
+        guard_temp = args.max_temp if use_fast else 0.0
+        drafters = {
+            lbl: FastDEditDrafter(mdl, target, W, max_len, num_passes=npass, precision=prec)
+            for lbl, mdl, W, npass, prec in specs
+        }
+        dom_drafter: Optional[FastDominoDrafter] = (
+            FastDominoDrafter(domino_w16, target, max_len=max_len, precision="bf16")
+            if domino_w16 is not None
+            else None
         )
-        print(header)
-        print("-" * len(header))
 
-        setting_out = {"ar_tok_s": 1.0 / ar_tpot, "ar_tpot_ms": ar_tpot * 1000.0, "cells": {}}
-        w32_ref_shas = None
-        bf16_p1_toks = None
-        fp8_p1_toks = None
+        # Warmup
+        _ = ar_generate_fast(tg, prompts[0][1], 64, stop_ids)
+        _ = fast_dedit_generate(drafters[specs[0][0]], tg, prompts[0][1], 64, stop_ids)
+        if dom_drafter is not None:
+            _ = run_fast_domino_prompt(dom_drafter, tg, prompts[0][1], 64, stop_ids)
 
-        def eval_cell(label: str, run_fn, is_w32: bool = False):
-            nonlocal w32_ref_shas, bf16_p1_toks, fp8_p1_toks
-            # Warmup on prompt 0
-            _ = run_fn(prompts[0]["ids"], 128)
-            rows = []
-            for idx_p, p in enumerate(prompts):
-                r = run_fn(p["ids"], args.max_new_tokens)
-                r["suite"] = p["suite"]
-                r["sha"] = tok_sha(r["ids"])
-                rows.append(r)
-            if is_w32 and w32_ref_shas is None:
-                w32_ref_shas = [r["sha"] for r in rows]
-            par = (
-                sum(r["sha"] == w32_ref_shas[i] for i, r in enumerate(rows))
-                if (is_w32 and w32_ref_shas is not None)
-                else sum(r["sha"] == ar_rows[i]["sha"] for i, r in enumerate(rows))
-            )
-            # Macro average over suites (matching official DEdit paper aggregation)
-            suite_tpots = [st.mean([r["tpot"] for r in rows if r["suite"] == s]) for s in SUITES]
-            suite_taus = [st.mean([r["tau"] for r in rows if r["suite"] == s]) for s in SUITES]
-            mean_tpot = st.mean(suite_tpots)
-            mean_tau = st.mean(suite_taus)
-            mean_d = st.mean([r["draft_ms"] for r in rows])
-            mean_v = st.mean([r["verify_ms"] for r in rows])
-            tok_s = 1.0 / mean_tpot
-            x_ar = ar_tpot / mean_tpot
+        ar_dec, ar_e2e = [], []
+        stats = {
+            lbl: {"dec": [], "e2e": [], "draft_ms": [], "verify_ms": [], "tau": 0.0, "outs": None, "W": W}
+            for lbl, _, W, _, _ in specs
+        }
+        if dom_drafter is not None:
+            stats["FastDomino W16 (BF16)"] = {"dec": [], "e2e": [], "draft_ms": [], "verify_ms": [], "tau": 0.0, "outs": None, "W": 17}
 
-            if label == "FastDEdit W32 BF16 P1":
-                bf16_p1_toks = tok_s
-            if label == "FastDEdit W32 FP8 P1":
-                fp8_p1_toks = tok_s
+        for rep in range(args.repeats):
+            _wait_cool(args.phys_gpu, guard_temp)
+            tot_tok, tot_e2e, tot_dec = 0, 0.0, 0.0
+            for _, ids in prompts:
+                torch.cuda.synchronize()
+                t0 = time.perf_counter()
+                r = ar_generate_fast(tg, ids, args.max_new_tokens, stop_ids)
+                torch.cuda.synchronize()
+                tot_e2e += time.perf_counter() - t0
+                tot_dec += r.decode_time_s
+                tot_tok += r.num_output_tokens
+            ar_dec.append(tot_tok / tot_dec)
+            ar_e2e.append(tot_tok / tot_e2e)
 
-            vs_p1 = "   —   "
-            if "FastDEdit W32 BF16" in label and bf16_p1_toks and label != "FastDEdit W32 BF16 P1":
-                vs_p1 = f"{(tok_s / bf16_p1_toks - 1)*100:+6.1f}%"
-            elif "FastDEdit W32 FP8" in label and fp8_p1_toks and label != "FastDEdit W32 FP8 P1":
-                vs_p1 = f"{(tok_s / fp8_p1_toks - 1)*100:+6.1f}%"
+            if dom_drafter is not None:
+                _wait_cool(args.phys_gpu, guard_temp)
+                runs = [run_fast_domino_prompt(dom_drafter, tg, ids, args.max_new_tokens, stop_ids) for _, ids in prompts]
+                s = stats["FastDomino W16 (BF16)"]
+                tot_tok = sum(r["n_out"] for r in runs)
+                s["dec"].append(tot_tok / sum(r["dec_s"] for r in runs))
+                s["e2e"].append(tot_tok / sum(r["e2e_s"] for r in runs))
+                s["draft_ms"].append(st.mean([r["draft_ms"] for r in runs]))
+                s["verify_ms"].append(st.mean([r["verify_ms"] for r in runs]))
+                s["tau"] = st.mean([st.mean([runs[i]["tau"] for i, (su, _) in enumerate(prompts) if su == suit]) for suit in SUITES])
+                if rep == 0:
+                    s["outs"] = [r["ids"] for r in runs]
 
-            par_str = f"{par}/{len(prompts)}" if is_w32 else "  n/a "
+            for lbl, _, W, _, _ in specs:
+                _wait_cool(args.phys_gpu, guard_temp)
+                fd = drafters[lbl]
+                tot_tok, tot_e2e, tot_dec = 0, 0.0, 0.0
+                runs, outs = [], []
+                for _, ids in prompts:
+                    torch.cuda.synchronize()
+                    t0 = time.perf_counter()
+                    r = fast_dedit_generate(fd, tg, ids, args.max_new_tokens, stop_ids, record_events=True)
+                    torch.cuda.synchronize()
+                    tot_e2e += time.perf_counter() - t0
+                    tot_dec += r.decode_time_s
+                    tot_tok += r.num_output_tokens
+                    runs.append(r)
+                    if rep == 0:
+                        outs.append(r.output_ids[0, r.num_input_tokens:].tolist())
+                s = stats[lbl]
+                s["dec"].append(tot_tok / tot_dec)
+                s["e2e"].append(tot_tok / tot_e2e)
+                s["draft_ms"].append(st.mean([st.mean(r.draft_ms) for r in runs if r.draft_ms]))
+                s["verify_ms"].append(st.mean([st.mean(r.verify_ms) for r in runs if r.verify_ms]))
+                s["tau"] = st.mean([st.mean([st.mean(runs[i].acceptance_lengths) for i, (su, _) in enumerate(prompts) if su == suit]) for suit in SUITES])
+                if rep == 0:
+                    s["outs"] = outs
+
+        ar_dec_m, ar_dec_ci = ci95(ar_dec)
+        ar_e2e_m, ar_e2e_ci = ci95(ar_e2e)
+        print(f"\n=== BACKEND: {backend} (n={len(prompts)}, {args.repeats} repeats, AR={ar_dec_m:.1f}±{ar_dec_ci:.1f} Dec / {ar_e2e_m:.1f}±{ar_e2e_ci:.1f} E2E) ===", flush=True)
+        print(f"{'Method':26s} | {'tau':>5s} | {'Draft':>6s} | {'Verify':>6s} | {'Dec (95% CI)':>15s} | {'E2E (95% CI)':>15s} | {'x AR':>5s} | {'Par':>5s}")
+        print("-" * 106)
+
+        same_w_ref: dict[int, list[list[int]]] = {}
+        b_out = {"ar_dec": ar_dec_m, "ar_dec_ci95": ar_dec_ci, "ar_e2e": ar_e2e_m, "ar_e2e_ci95": ar_e2e_ci, "cells": {}}
+        ordered_labels = (["FastDomino W16 (BF16)"] if dom_drafter is not None else []) + [lbl for lbl, *_ in specs]
+        for lbl in ordered_labels:
+            s = stats[lbl]
+            W = s["W"]
+            if W not in same_w_ref:
+                same_w_ref[W] = s["outs"]
+            par = sum(s["outs"][i] == same_w_ref[W][i] for i in range(len(prompts)))
+            dm, vm = st.mean(s["draft_ms"]), st.mean(s["verify_ms"])
+            dec_m, dec_ci = ci95(s["dec"])
+            e2e_m, e2e_ci = ci95(s["e2e"])
             print(
-                f"{label:28s} | {mean_tau:5.2f} | {mean_d:5.2f}m | {mean_v:5.2f}m | "
-                f"{mean_d+mean_v:5.2f}m | {tok_s:7.1f} | {x_ar:5.2f}x | {vs_p1:>7s} | {par_str:>6s}",
+                f"{lbl:26s} | {s['tau']:5.2f} | {dm:5.2f}m | {vm:5.2f}m | "
+                f"{dec_m:7.1f} ± {dec_ci:5.1f} | {e2e_m:7.1f} ± {e2e_ci:5.1f} | {dec_m/ar_dec_m:4.2f}x | {par:2d}/{len(prompts)}",
                 flush=True,
             )
-            setting_out["cells"][label] = {
-                "tau": mean_tau,
-                "draft_ms": mean_d,
-                "verify_ms": mean_v,
-                "round_ms": mean_d + mean_v,
-                "tok_s": tok_s,
-                "speedup_vs_ar": x_ar,
-                "w32_parity": f"{par}/{len(prompts)}" if is_w32 else None,
-                "per_suite": {
-                    s: {
-                        "tau": st.mean([r["tau"] for r in rows if r["suite"] == s]),
-                        "tok_s": 1.0 / st.mean([r["tpot"] for r in rows if r["suite"] == s]),
-                    }
-                    for s in SUITES
-                },
+            b_out["cells"][lbl] = {
+                "tau": s["tau"],
+                "draft_ms": dm,
+                "verify_ms": vm,
+                "dec_tok_s": dec_m,
+                "dec_ci95": dec_ci,
+                "e2e_tok_s": e2e_m,
+                "e2e_ci95": e2e_ci,
+                "speedup_vs_ar": dec_m / ar_dec_m,
+                "same_width_parity": f"{par}/{len(prompts)}",
             }
 
-        # 2. Baseline DEdit W32 (P1, P2, P3)
-        for npass in [1, 2, 3]:
-            base = (
-                GraphedOnePass(dedit_w32, target, pm, 32, max_len, 0.0)
-                if npass == 1
-                else GraphedMultiPass(dedit_w32, target, pm, 32, max_len, 0.0, npass)
-            )
-            eval_cell(
-                f"Baseline DEdit W32 P{npass}",
-                lambda ids, mnt, b=base, np_=npass: run_baseline_dedit(dedit_w32, target, b, tg, ids, mnt, stop_ids, 32, np_),
-                is_w32=True,
-            )
-            del base
-            torch.cuda.empty_cache()
-
-        # 3. Same-discipline optimized DFlash W16 (BF16 & FP8) + Domino W16
-        for prec in ["bf16", "fp8"]:
-            fd_df = FastDEditDrafter(dflash_w16, target, 16, max_len, num_passes=1, precision=prec)
-            eval_cell(
-                f"Fast DFlash W16 ({prec.upper()}) P1",
-                lambda ids, mnt, d=fd_df: (
-                    lambda r: {
-                        "ids": r.output_ids[0, r.num_input_tokens:].tolist(),
-                        "n_out": r.num_output_tokens,
-                        "tpot": r.time_per_output_token,
-                        "tau": st.mean(r.acceptance_lengths),
-                        "draft_ms": st.mean(r.draft_ms) if r.draft_ms else 0.0,
-                        "verify_ms": st.mean(r.verify_ms) if r.verify_ms else 0.0,
-                    }
-                )(fast_dedit_generate(d, tg, ids, mnt, stop_ids, record_events=True)),
-                is_w32=False,
-            )
-            del fd_df
-            torch.cuda.empty_cache()
-
-        if domino_w16 is not None and DominoGraphedRefiner is not None:
-            dom_ref = DominoGraphedRefiner(domino_w16, target, pm, 16, 16, 0.0, max_len=max_len)
-            eval_cell(
-                "Domino W16 (Graphed) P1",
-                lambda ids, mnt, dr=dom_ref: run_domino_w16(domino_w16, target, dr, tg, ids, mnt, stop_ids),
-                is_w32=False,
-            )
-            del dom_ref
-            torch.cuda.empty_cache()
-
-        # 4. FastDEdit W32 BF16 (P1, P2, P3)
-        for npass in [1, 2, 3]:
-            fd = FastDEditDrafter(dedit_w32, target, 32, max_len, num_passes=npass, precision="bf16")
-            eval_cell(
-                f"FastDEdit W32 BF16 P{npass}",
-                lambda ids, mnt, d=fd: (
-                    lambda r: {
-                        "ids": r.output_ids[0, r.num_input_tokens:].tolist(),
-                        "n_out": r.num_output_tokens,
-                        "tpot": r.time_per_output_token,
-                        "tau": st.mean(r.acceptance_lengths),
-                        "draft_ms": st.mean(r.draft_ms) if r.draft_ms else 0.0,
-                        "verify_ms": st.mean(r.verify_ms) if r.verify_ms else 0.0,
-                    }
-                )(fast_dedit_generate(d, tg, ids, mnt, stop_ids, record_events=True)),
-                is_w32=True,
-            )
-            del fd
-            torch.cuda.empty_cache()
-
-        # 5. FastDEdit W32 FP8 (full vocabulary: P1, P2, P3)
-        for npass in [1, 2, 3]:
-            fd = FastDEditDrafter(
-                dedit_w32, target, 32, max_len, num_passes=npass, precision="fp8",
-            )
-            eval_cell(
-                f"FastDEdit W32 FP8 P{npass}",
-                lambda ids, mnt, d=fd: (
-                    lambda r: {
-                        "ids": r.output_ids[0, r.num_input_tokens:].tolist(),
-                        "n_out": r.num_output_tokens,
-                        "tpot": r.time_per_output_token,
-                        "tau": st.mean(r.acceptance_lengths),
-                        "draft_ms": st.mean(r.draft_ms) if r.draft_ms else 0.0,
-                        "verify_ms": st.mean(r.verify_ms) if r.verify_ms else 0.0,
-                    }
-                )(fast_dedit_generate(d, tg, ids, mnt, stop_ids, record_events=True)),
-                is_w32=True,
-            )
-            del fd
-            torch.cuda.empty_cache()
-
-        all_results["settings"][setting_key] = setting_out
-        del tg
+        all_results["backends"][backend] = b_out
+        del drafters, dom_drafter, tg
         torch.cuda.empty_cache()
 
     args.out_json.write_text(json.dumps(all_results, indent=2) + "\n")
-    print(f"\nSaved full results to {args.out_json}", flush=True)
+    print(f"\nSaved benchmark results to {args.out_json}", flush=True)
 
 
 if __name__ == "__main__":
