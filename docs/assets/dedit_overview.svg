@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 660" width="1280" height="660"><title>DEdit drafts a full token block, edits it in parallel, then verifies once</title>
+<rect x="1.0" y="1.0" width="1278.0" height="658.0" rx="20" fill="#FFFFFF" stroke="#DDE2EA" stroke-width="1.3" />
+<rect x="24.0" y="152.0" width="178.0" height="344.0" rx="16" fill="#F3F7FE" stroke="#D5E2FA" stroke-width="1.3" />
+<text x="82.0" y="177.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#2F6FDE" text-anchor="start">Shared drafter</text>
+<text x="267.0" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">8</text>
+<text x="350.5" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">9</text>
+<text x="411.4" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">10</text>
+<text x="467.7" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">11</text>
+<text x="528.6" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">12</text>
+<text x="585.0" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">13</text>
+<text x="673.0" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">14</text>
+<text x="752.0" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">15</text>
+<text x="794.8" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">16</text>
+<text x="851.2" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">17</text>
+<text x="921.1" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">18</text>
+<text x="1009.1" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">19</text>
+<text x="1092.6" y="72.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#98A2B3" text-anchor="middle">20</text>
+<text x="226.0" y="42.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#667085" text-anchor="start">Proposal slots</text>
+<text x="1240.0" y="42.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#667085" text-anchor="end">Accepted</text>
+<path d="M54 113.0V569.0" stroke="#BFD2F5" stroke-width="2.5"/>
+<circle cx="54" cy="113.0" r="8" fill="#FFFFFF" stroke="#BFD2F5" stroke-width="2.5"/>
+<text x="82.0" y="119.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="600" fill="#667085" text-anchor="start">Masked block</text>
+<circle cx="54" cy="211.0" r="15" fill="#2F6FDE"/>
+<text x="54.0" y="216.3" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="82.0" y="217.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#1B2432" text-anchor="start">Draft</text>
+<circle cx="54" cy="333.0" r="15" fill="#2F6FDE"/>
+<text x="54.0" y="338.3" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="82.0" y="339.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#1B2432" text-anchor="start">Edit</text>
+<circle cx="54" cy="455.0" r="15" fill="#2F6FDE"/>
+<text x="54.0" y="460.3" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="82.0" y="461.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#1B2432" text-anchor="start">Edit</text>
+<circle cx="54" cy="569.0" r="8" fill="#1B2432" stroke="#1B2432" stroke-width="2.5"/>
+<text x="82.0" y="575.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="600" fill="#1B2432" text-anchor="start">Verify</text>
+<path d="M267.0 235C267.0 277.2 350.5 258.8 350.5 303" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M411.4 235C411.4 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M467.7 235C467.7 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M528.6 235C528.6 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M585.0 235C585.0 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M673.0 235C673.0 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M752.0 235C752.0 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M794.8 235C794.8 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M851.2 235C851.2 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M921.1 235C921.1 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M1009.1 235C1009.1 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M1092.6 235C1092.6 277.2 350.5 258.8 350.5 303" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M344.5 300h12l-6 9z" fill="#2F6FDE"/>
+<path d="M267.0 357C267.0 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M350.5 357C350.5 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M411.4 357C411.4 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M467.7 357C467.7 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M528.6 357C528.6 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M585.0 357C585.0 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M673.0 357C673.0 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M752.0 357C752.0 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M794.8 357C794.8 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M851.2 357C851.2 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M921.1 357C921.1 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#98A2B3" stroke-opacity="0.4" stroke-width="1.3"/>
+<path d="M1092.6 357C1092.6 399.2 1009.1 380.8 1009.1 425" fill="none" stroke="#2F6FDE" stroke-opacity="0.75" stroke-width="1.8"/>
+<path d="M1003.1 422h12l-6 9z" fill="#2F6FDE"/>
+<rect x="226.0" y="92.0" width="82.0" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="267.0" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="314.0" y="92.0" width="73.0" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="350.5" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="392.9" y="92.0" width="36.8" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="411.4" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="435.8" y="92.0" width="63.9" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="467.7" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="505.7" y="92.0" width="45.9" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="528.6" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="557.6" y="92.0" width="54.9" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="585.0" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="618.5" y="92.0" width="109.1" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="673.0" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="733.5" y="92.0" width="36.8" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="752.0" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="776.4" y="92.0" width="36.8" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="794.8" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="819.2" y="92.0" width="63.9" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="851.2" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="889.1" y="92.0" width="63.9" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="921.1" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="959.1" y="92.0" width="100.0" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="1009.1" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="1065.1" y="92.0" width="54.9" height="42.0" rx="9" fill="#FAFBFC" stroke="#CBD2DC" stroke-width="1.3" stroke-dasharray="4 4"/>
+<text x="1092.6" y="118.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#A3ACBA" text-anchor="middle">M</text>
+<rect x="226.0" y="190.0" width="82.0" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="267.0" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">removes</text>
+<rect x="314.0" y="190.0" width="73.0" height="42.0" rx="9" fill="#E5484D" stroke="#E5484D" stroke-width="1.3" />
+<text x="350.5" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">remove</text>
+<rect x="392.9" y="190.0" width="36.8" height="42.0" rx="9" fill="#E6EEFC" stroke="#B5CCF6" stroke-width="1.3" />
+<text x="411.4" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#2458B3" text-anchor="middle">**</text>
+<rect x="435.8" y="190.0" width="63.9" height="42.0" rx="9" fill="#E6EEFC" stroke="#B5CCF6" stroke-width="1.3" />
+<text x="467.7" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#2458B3" text-anchor="middle">first</text>
+<rect x="505.7" y="190.0" width="45.9" height="42.0" rx="9" fill="#E6EEFC" stroke="#B5CCF6" stroke-width="1.3" />
+<text x="528.6" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#2458B3" text-anchor="middle">and</text>
+<rect x="557.6" y="190.0" width="54.9" height="42.0" rx="9" fill="#E6EEFC" stroke="#B5CCF6" stroke-width="1.3" />
+<text x="585.0" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#2458B3" text-anchor="middle">last</text>
+<rect x="618.5" y="190.0" width="109.1" height="42.0" rx="9" fill="#E6EEFC" stroke="#B5CCF6" stroke-width="1.3" />
+<text x="673.0" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#2458B3" text-anchor="middle">occurrence</text>
+<rect x="733.5" y="190.0" width="36.8" height="42.0" rx="9" fill="#F4F5F7" stroke="#E1E5EB" stroke-width="1.3" />
+<text x="752.0" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#8A94A6" text-anchor="middle">of</text>
+<rect x="776.4" y="190.0" width="36.8" height="42.0" rx="9" fill="#F4F5F7" stroke="#E1E5EB" stroke-width="1.3" />
+<text x="794.8" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#8A94A6" text-anchor="middle">a</text>
+<rect x="819.2" y="190.0" width="63.9" height="42.0" rx="9" fill="#F4F5F7" stroke="#E1E5EB" stroke-width="1.3" />
+<text x="851.2" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#8A94A6" text-anchor="middle">given</text>
+<rect x="889.1" y="190.0" width="63.9" height="42.0" rx="9" fill="#F4F5F7" stroke="#E1E5EB" stroke-width="1.3" />
+<text x="921.1" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#8A94A6" text-anchor="middle">from</text>
+<rect x="959.1" y="190.0" width="100.0" height="42.0" rx="9" fill="#F4F5F7" stroke="#E1E5EB" stroke-width="1.3" />
+<text x="1009.1" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#8A94A6" text-anchor="middle">a</text>
+<rect x="1065.1" y="190.0" width="54.9" height="42.0" rx="9" fill="#F4F5F7" stroke="#E1E5EB" stroke-width="1.3" />
+<text x="1092.6" y="216.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#8A94A6" text-anchor="middle">a</text>
+<text x="1240" y="212" text-anchor="end" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" fill="#1B2432" font-size="25" font-weight="700">8<tspan font-size="15" font-weight="500" fill="#667085"> / 31</tspan></text>
+<rect x="1150.0" y="223.0" width="90.0" height="7.0" rx="3.5" fill="#E9EDF2" stroke="none" stroke-width="1.3" />
+<rect x="1150.0" y="223.0" width="23.2" height="7.0" rx="3.5" fill="#1F9D5B" stroke="none" stroke-width="1.3" />
+<rect x="226.0" y="312.0" width="82.0" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="267.0" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">removes</text>
+<rect x="314.0" y="312.0" width="73.0" height="42.0" rx="9" fill="#1F9D5B" stroke="#1F9D5B" stroke-width="1.3" />
+<text x="350.5" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">the</text>
+<rect x="392.9" y="312.0" width="36.8" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="411.4" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">**</text>
+<rect x="435.8" y="312.0" width="63.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="467.7" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">first</text>
+<rect x="505.7" y="312.0" width="45.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="528.6" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">and</text>
+<rect x="557.6" y="312.0" width="54.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="585.0" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">last</text>
+<rect x="618.5" y="312.0" width="109.1" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="673.0" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">occurrence</text>
+<rect x="733.5" y="312.0" width="36.8" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="752.0" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">**</text>
+<rect x="776.4" y="312.0" width="36.8" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="794.8" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">of</text>
+<rect x="819.2" y="312.0" width="63.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="851.2" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">a</text>
+<rect x="889.1" y="312.0" width="63.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="921.1" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">given</text>
+<rect x="959.1" y="312.0" width="100.0" height="42.0" rx="9" fill="#E5484D" stroke="#E5484D" stroke-width="1.3" />
+<text x="1009.1" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">**</text>
+<rect x="1065.1" y="312.0" width="54.9" height="42.0" rx="9" fill="#E6EEFC" stroke="#B5CCF6" stroke-width="1.3" />
+<text x="1092.6" y="338.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#2458B3" text-anchor="middle">from</text>
+<text x="1240" y="334" text-anchor="end" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" fill="#1B2432" font-size="25" font-weight="700">18<tspan font-size="15" font-weight="500" fill="#667085"> / 31</tspan></text>
+<rect x="1150.0" y="345.0" width="90.0" height="7.0" rx="3.5" fill="#E9EDF2" stroke="none" stroke-width="1.3" />
+<rect x="1150.0" y="345.0" width="52.3" height="7.0" rx="3.5" fill="#1F9D5B" stroke="none" stroke-width="1.3" />
+<rect x="226.0" y="434.0" width="82.0" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="267.0" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">removes</text>
+<rect x="314.0" y="434.0" width="73.0" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="350.5" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">the</text>
+<rect x="392.9" y="434.0" width="36.8" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="411.4" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">**</text>
+<rect x="435.8" y="434.0" width="63.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="467.7" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">first</text>
+<rect x="505.7" y="434.0" width="45.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="528.6" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">and</text>
+<rect x="557.6" y="434.0" width="54.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="585.0" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">last</text>
+<rect x="618.5" y="434.0" width="109.1" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="673.0" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">occurrence</text>
+<rect x="733.5" y="434.0" width="36.8" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="752.0" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">**</text>
+<rect x="776.4" y="434.0" width="36.8" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="794.8" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">of</text>
+<rect x="819.2" y="434.0" width="63.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="851.2" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">a</text>
+<rect x="889.1" y="434.0" width="63.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="921.1" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">given</text>
+<rect x="959.1" y="434.0" width="100.0" height="42.0" rx="9" fill="#1F9D5B" stroke="#1F9D5B" stroke-width="1.3" />
+<text x="1009.1" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">character</text>
+<rect x="1065.1" y="434.0" width="54.9" height="42.0" rx="9" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="1092.6" y="460.2" font-family="'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" font-weight="500" fill="#17603A" text-anchor="middle">from</text>
+<text x="1240" y="456" text-anchor="end" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" fill="#1B2432" font-size="25" font-weight="700">30<tspan font-size="15" font-weight="500" fill="#667085"> / 31</tspan></text>
+<rect x="1150.0" y="467.0" width="90.0" height="7.0" rx="3.5" fill="#E9EDF2" stroke="none" stroke-width="1.3" />
+<rect x="1150.0" y="467.0" width="87.1" height="7.0" rx="3.5" fill="#1F9D5B" stroke="none" stroke-width="1.3" />
+<text x="214.0" y="117.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#98A2B3" text-anchor="middle">···</text>
+<text x="1133.0" y="117.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#98A2B3" text-anchor="middle">···</text>
+<text x="214.0" y="215.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#98A2B3" text-anchor="middle">···</text>
+<text x="1133.0" y="215.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#98A2B3" text-anchor="middle">···</text>
+<text x="214.0" y="337.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#98A2B3" text-anchor="middle">···</text>
+<text x="1133.0" y="337.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#98A2B3" text-anchor="middle">···</text>
+<text x="214.0" y="459.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#98A2B3" text-anchor="middle">···</text>
+<text x="1133.0" y="459.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#98A2B3" text-anchor="middle">···</text>
+<rect x="226.0" y="548.0" width="894.0" height="42.0" rx="11" fill="#1B2432" stroke="none" stroke-width="1.3" />
+<text x="673.0" y="575.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="600" fill="#FFFFFF" text-anchor="middle">Frozen target model, one forward pass</text>
+<rect x="226.0" y="618.0" width="18.0" height="14.0" rx="4" fill="#E3F4EA" stroke="#A9DBBD" stroke-width="1.3" />
+<text x="252.0" y="630.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="500" fill="#667085" text-anchor="start">accepted</text>
+<rect x="338.0" y="618.0" width="18.0" height="14.0" rx="4" fill="#E5484D" stroke="#E5484D" stroke-width="1.3" />
+<text x="364.0" y="630.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="500" fill="#667085" text-anchor="start">first mismatch</text>
+<rect x="492.0" y="618.0" width="18.0" height="14.0" rx="4" fill="#1F9D5B" stroke="#1F9D5B" stroke-width="1.3" />
+<text x="518.0" y="630.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="500" fill="#667085" text-anchor="start">repaired by editing</text>
+<rect x="681.0" y="618.0" width="18.0" height="14.0" rx="4" fill="#E6EEFC" stroke="#B5CCF6" stroke-width="1.3" />
+<text x="707.0" y="630.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="500" fill="#667085" text-anchor="start">already correct, after a mismatch</text>
+<rect x="968.0" y="618.0" width="18.0" height="14.0" rx="4" fill="#F4F5F7" stroke="#E1E5EB" stroke-width="1.3" />
+<text x="994.0" y="630.0" font-family="'Avenir Next','Inter','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="500" fill="#667085" text-anchor="start">incorrect</text>
+</svg>

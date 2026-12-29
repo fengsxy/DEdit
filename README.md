@@ -7,7 +7,11 @@
 
 **DEdit** is a parallel speculative drafter that generates a complete draft block and iteratively edits it with the same bidirectional model before target verification, allowing later proposal tokens to repair earlier predictions.
 
-![DEdit overview](dedit/artifacts/paper_figures/generated/DEdit_Method_Overview_v3.png)
+<p align="center">
+  <img src="docs/assets/dedit_overview.png" width="100%" alt="DEdit drafts a token block, edits it in two parallel passes, and verifies it once with the frozen target model. The accepted prefix grows from 8 to 18 to 30 of 31 tokens.">
+</p>
+
+*A recorded W32 example, showing proposal slots 8–20 of 31. Each edit pass rereads the whole block, so later tokens (blue lines) help repair an earlier mismatch. "Accepted" is the prefix length that matches the target after each pass. The [method diagram](dedit/artifacts/paper_figures/generated/DEdit_Method_Overview_v3.png) also covers training.*
 
 ## Supported Models
 
