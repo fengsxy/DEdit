@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DEdit: Iterative Draft Editing for Speculative Decoding</title>
+<meta name="description" content="DEdit is a diffusion drafter that edits its own draft before the target model verifies it.">
+<meta property="og:title" content="DEdit: Iterative Draft Editing for Speculative Decoding">
+<meta property="og:description" content="A diffusion drafter that edits its own draft before the target model verifies it.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://fengsxy.github.io/DEdit/">
+<meta property="og:image" content="https://fengsxy.github.io/DEdit/static/img/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='10' width='8' height='12' rx='2' fill='%23209e5c'/%3E%3Crect x='12' y='10' width='8' height='12' rx='2' fill='%23e5484d'/%3E%3Crect x='22' y='10' width='8' height='12' rx='2' fill='%23257de0'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="venue">ICLR 2027</p>
+    <h1><span class="name">DEdit</span><span class="sr">: </span><span class="long">Iterative Draft Editing for Speculative Decoding</span></h1>
+    <p class="authors">
+      <span>Longxuan Yu<sup>1,2,∗,†</sup>,</span> <span>Bingsen Chen<sup>2,3,∗,†</sup>,</span> <span>Peng Shi<sup>2</sup>,</span>
+      <span>Dongkyu Lee<sup>2</sup>,</span> <span>Yi Xiang<sup>2</sup>,</span> <span>Hideo Kobayashi<sup>2</sup>,</span>
+      <span>Sheng Zhang<sup>2</sup>,</span> <span>Shuaichen Chang<sup>2</sup>,</span> <span>Xing Niu<sup>2</sup>,</span>
+      <span>Zhuoyan Xu<sup>2</sup>,</span> <span>Greg Ver Steeg<sup>1</sup>,</span> <span>Jiarong Jiang<sup>2</sup></span>
+    </p>
+    <p class="affil"><span><sup>1</sup>University of California, Riverside</span> <span><sup>2</sup>Amazon Web Services</span> <span><sup>3</sup>New York University</span><br>
+      <span><sup>∗</sup>Work done during an internship at Amazon Web Services</span> <span><sup>†</sup>Equal contribution</span></p>
+    <nav class="links" aria-label="Project links">
+      <a class="primary" href="https://arxiv.org/abs/2609.38510">Paper</a>
+      <a href="https://github.com/fengsxy/DEdit">Code</a>
+      <a href="https://huggingface.co/liddlefish">Models</a>
+      <a href="#bibtex">BibTeX</a>
+    </nav>
+
+    <p class="question">Can diffusion language models do more than draft once?</p>
+    <figure>
+      <div id="hero-trace" class="trace-box" role="img" aria-label="A 31-token draft is edited twice. The accepted draft tokens grow from 8 to 18 to 30.">
+        <noscript><p>A 31-token draft is edited twice. The accepted draft tokens grow from 8 to 18 to 30.</p></noscript>
+      </div>
+      <figcaption>DEdit answering a coding prompt. It drafts 31 tokens at once, then edits them twice before the target model checks them.</figcaption>
+    </figure>
+  </div>
+</header>
+
+<main>
+<section class="wrap prose" id="background">
+  <p class="lead">Autoregressive language models write one token at a time. Speculative decoding speeds them up: a small <b>drafter</b> guesses the next block of tokens, and the large <b>target</b> model checks the whole block in one step.</p>
+  <p>Diffusion language models make good drafters because they can write a whole block at once. <a href="https://arxiv.org/abs/2602.06036">DFlash</a> does this in a single pass. But diffusion models can also go back and refine what they wrote, and that is what DEdit brings to speculative decoding.</p>
+  <dl class="terms">
+    <div><dt><i class="tau">τ</i></dt><dd>Accepted length: how many tokens we get, on average, each time the target checks a block. The target adds one token of its own, so this includes it.</dd></div>
+    <div><dt>W</dt><dd>Block size. W=32 means 32 tokens: one we already have, plus 31 drafted by DEdit.</dd></div>
+    <div><dt>Pass</dt><dd>One run of the drafter. The first pass writes the draft, and every pass after that is an edit.</dd></div>
+  </dl>
+</section>
+
+<section id="again">
+  <div class="wrap split">
+    <div class="prose">
+      <h2>Can we just run the drafter again?</h2>
+      <p>The obvious first try is to feed a drafter its own draft and run it again. We did this with DFlash and <a href="https://arxiv.org/abs/2605.29707">Domino</a>, which starts from a parallel draft and corrects it from left to right. Both got much worse.</p>
+      <p>They were trained to fill in blank blocks and have never seen a finished draft, so they overwrite many tokens that were already right. DEdit is trained to edit its own drafts, and it gets better with each pass.</p>
+    </div>
+    <figure>
+      <div class="chart" id="chart-selfiter"></div>
+      <figcaption>Accepted length on Qwen3-4B, averaged over seven benchmarks. We used 30% of the prompts for this test.</figcaption>
+      <details><summary>Data table</summary><div class="scroll"><table>
+        <thead><tr><th>Drafter</th><th>1 pass</th><th>2 passes</th><th>3 passes</th></tr></thead>
+        <tbody><tr><td>DFlash</td><td>5.98</td><td>2.63</td><td>2.68</td></tr><tr><td>Domino</td><td>6.68</td><td>4.53</td><td>4.56</td></tr><tr class="ours"><td>DEdit</td><td>5.89</td><td>6.75</td><td>6.97</td></tr></tbody>
+      </table></div></details>
+    </figure>
+  </div>
+</section>
+
+<section id="ops">
+  <div class="wrap">
+    <div class="prose">
+      <h2>One edit can replace, insert, delete and shift</h2>
+      <p>Masked diffusion models usually fill each slot once. If the draft misses a word in the middle, everything after it is off by one, and changing a single slot can't fix that.</p>
+      <p>DEdit rewrites the whole block at once. We never gave it an insert or delete operation. In the example below, it adds a missing token, drops the repeated ones and slides the rest into place, all in one pass.</p>
+    </div>
+    <figure>
+      <div id="trace-explorer" class="trace-box"><noscript><p>Draft: … removes remove ** first and last occurrence of a given from a a string …<br>Edit 1: … removes the ** first and last occurrence ** of a given ** from a string …<br>Edit 2: … removes the ** first and last occurrence ** of a given character from a string …</p></noscript></div>
+      <figcaption>The same example, before and after each edit. Pick an operation to see which tokens it touches.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="train">
+  <div class="wrap split">
+    <div class="prose">
+      <h2>How does the drafter learn to edit?</h2>
+      <p>To learn editing, the drafter needs drafts that are partly right. <b>ProposalMix</b> makes them during training: where the drafter is confident, we put in the correct token, and everywhere else we keep its own guess.</p>
+      <p>The drafter then learns to recover the correct block. It practices keeping good tokens and fixing bad ones at the same time, and in our ablation, edits that hurt the draft become half as common.</p>
+    </div>
+    <figure>
+      <div class="mix" role="img" aria-label="ProposalMix: confident slots take the ground-truth token, other slots keep the drafter's guess, and the drafter learns to output the ground truth.">
+        <div class="mix-row"><span class="mix-label">First pass</span><i class="hi">the</i><i class="hi">first</i><i class="lo">of</i><i class="hi">final</i><i class="lo">a</i></div>
+        <div class="mix-row small"><span class="mix-label">Confidence</span><b style="--c:.9"></b><b style="--c:.85"></b><b style="--c:.25"></b><b style="--c:.8"></b><b style="--c:.3"></b></div>
+        <div class="mix-row"><span class="mix-label">Training input</span><i class="gt">the</i><i class="gt">first</i><i class="lo">of</i><i class="gt">last</i><i class="lo">a</i></div>
+        <div class="mix-arrow" aria-hidden="true">↓ drafter</div>
+        <div class="mix-row"><span class="mix-label">Learns to write</span><i class="gt">the</i><i class="gt">first</i><i class="gt">and</i><i class="gt">last</i><i class="gt">item</i></div>
+        <p class="key"><span><i class="gt"></i>ground truth</span><span><i class="lo"></i>drafter's guess</span></p>
+      </div>
+      <figcaption>A toy example of ProposalMix. In a small Qwen3-4B training run, it cut harmful edits from 9.9% to 4.7% of blocks.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="future">
+  <div class="wrap split">
+    <div class="prose">
+      <h2>Why do later tokens help?</h2>
+      <p>When a drafter writes in parallel, it can get one token wrong and still get the next few right. The target model stops at the first mistake and throws the rest away. DEdit looks at those later tokens first and uses them to fix the mistake.</p>
+      <p>A wider block gives it more to look at. Without editing, DEdit barely gains from going from 16 to 32 tokens. With two edits, its accepted length goes up by 10%.</p>
+    </div>
+    <figure>
+      <div class="chart" id="chart-window"></div>
+      <figcaption>Accepted length on Qwen3-4B, averaged over seven benchmarks. DEdit uses two edits here.</figcaption>
+      <details><summary>Data table</summary><div class="scroll"><table>
+        <thead><tr><th>Drafter</th><th>W=16</th><th>W=24</th><th>W=32</th></tr></thead>
+        <tbody><tr><td>DFlash</td><td>5.89</td><td>6.01</td><td>6.01</td></tr><tr><td>Domino</td><td>6.60</td><td>6.91</td><td>6.93</td></tr><tr><td>DEdit, no edit</td><td>5.82</td><td>5.93</td><td>5.93</td></tr><tr class="ours"><td>DEdit, two edits</td><td>6.87</td><td>7.39</td><td>7.58</td></tr></tbody>
+      </table></div></details>
+    </figure>
+  </div>
+</section>
+
+<section id="worth">
+  <div class="wrap">
+    <div class="prose">
+      <h2>When is an edit worth its cost?</h2>
+      <p>Edits bring more accepted tokens, but they also take time. They are worth it when the extra tokens outweigh the extra time.</p>
+      <p>With our original engine, they didn't. So we built <b>FastDEdit</b>, which runs the same checkpoints with faster kernels and an 8-bit (FP8) drafter. The edits bring the same extra tokens but now cost very little.</p>
+    </div>
+    <figure>
+      <div class="cost" id="chart-cost">
+        <div class="cost-head" aria-hidden="true"><span></span><span>Time per block</span><span>Extra time</span><span>Extra tokens</span><span>Speed</span></div>
+        <div class="engine original">
+          <p class="cost-name">Original engine <span>Qwen3-4B</span></p>
+          <div class="bar" style="width:100.0%"><span class="seg d" style="flex-grow:2.751">Draft</span><span class="seg e" style="flex-grow:2.764">Edit</span><span class="seg e" style="flex-grow:2.764">Edit</span><span class="seg t" style="flex-grow:9.68">9.68 ms</span></div>
+          <dl><div><dt>Extra time</dt><dd>+44%</dd></div><div><dt>Extra tokens</dt><dd>+28%</dd></div><div><dt>Speed</dt><dd class="res">Slower</dd></div></dl>
+        </div>
+        <div class="engine fast">
+          <p class="cost-name">FastDEdit <span>Qwen3-4B</span></p>
+          <div class="bar" style="width:63.5%"><span class="seg d" style="flex-grow:0.617"></span><span class="seg e" style="flex-grow:0.556"></span><span class="seg e" style="flex-grow:0.556"></span><span class="seg t" style="flex-grow:9.68">9.68 ms</span></div>
+          <dl><div><dt>Extra time</dt><dd>+11%</dd></div><div><dt>Extra tokens</dt><dd>+28%</dd></div><div><dt>Speed</dt><dd class="res">8.7% faster</dd></div></dl>
+        </div>
+        <div class="engine quick">
+          <p class="cost-name">FastDEdit <span>Qwen3-4B, optimized target</span></p>
+          <div class="bar" style="width:33.1%"><span class="seg d" style="flex-grow:0.661"></span><span class="seg e" style="flex-grow:0.55"></span><span class="seg e" style="flex-grow:0.55"></span><span class="seg t" style="flex-grow:4.19">4.19 ms</span></div>
+          <dl><div><dt>Extra time</dt><dd>+23%</dd></div><div><dt>Extra tokens</dt><dd>+29%</dd></div><div><dt>Speed</dt><dd class="res">No change</dd></div></dl>
+        </div>
+        <div class="engine big">
+          <p class="cost-name">FastDEdit <span>Qwen3-8B</span></p>
+          <div class="bar" style="width:78.9%"><span class="seg d" style="flex-grow:0.892"></span><span class="seg e" style="flex-grow:0.77"></span><span class="seg e" style="flex-grow:0.77"></span><span class="seg t" style="flex-grow:11.73">11.73 ms</span></div>
+          <dl><div><dt>Extra time</dt><dd>+12%</dd></div><div><dt>Extra tokens</dt><dd>+27%</dd></div><div><dt>Speed</dt><dd class="res">8.1% faster</dd></div></dl>
+        </div>
+        <p class="key"><span><i class="d"></i>draft</span><span><i class="e"></i>edit</span><span><i class="t"></i>target check</span></p>
+      </div>
+      <figcaption>Time to finish one block with two edits, drawn to scale. Everything is compared with the same drafter and no edits.</figcaption>
+    </figure>
+    <div class="prose">
+      <p>The target matters as much as the drafter. If we speed up the target, the same edits become a bigger share of the block and the gain disappears.</p>
+      <p>A bigger target should do the opposite and leave more room for edits, as long as the drafter stays small. Our 8B drafter grew along with its target, so the gain on 8B is about the same as on 4B.</p>
+      <p>As a rule of thumb, two edits pay off once the target check takes about six times as long as one drafter pass.</p>
+    </div>
+    <figure>
+      <div class="scroll"><table>
+        <thead><tr><th rowspan="2">FastDEdit</th><th colspan="3">Qwen3-4B</th><th colspan="3">Qwen3-8B</th></tr>
+        <tr><th><i class="tau">τ</i></th><th>Tokens/s</th><th>Gain</th><th><i class="tau">τ</i></th><th>Tokens/s</th><th>Gain</th></tr></thead>
+        <tbody>
+          <tr><td>No edit</td><td>5.83</td><td>522.0</td><td>–</td><td>5.96</td><td>449.0</td><td>–</td></tr>
+          <tr><td>One edit</td><td>6.95</td><td>562.6</td><td>+7.8%</td><td>7.15</td><td>487.9</td><td>+8.7%</td></tr>
+          <tr><td>Two edits</td><td>7.48</td><td>567.2</td><td>+8.7%</td><td>7.59</td><td>485.3</td><td>+8.1%</td></tr>
+        </tbody></table></div>
+      <figcaption>We measured this on one H100, one request at a time, with W=32. The <a href="https://github.com/fengsxy/DEdit/blob/main/dedit/fast_infer/README.md">FastDEdit guide</a> has the full setup.</figcaption>
+    </figure>
+    <div class="prose">
+      <h3>Serial drafters are harder to speed up</h3>
+      <p>Domino fixes its draft one token at a time. Each step has to wait for the one before it, so there is little for the GPU to run in parallel. An edit in DEdit updates the whole block at once.</p>
+      <p>That shows up when we optimize both. DEdit's drafting became about five times faster. In our implementation, Domino's became 2.6 times faster.</p>
+      <p>Edits still need a GPU with room to spare. At batch size 16 on Qwen3-4B, with the optimized target and W=16, one edit is 1.6% slower than no edit.</p>
+    </div>
+  </div>
+</section>
+
+<section id="results">
+  <div class="wrap">
+    <div class="prose">
+      <h2>Results from the paper</h2>
+      <p>We tested on seven math, code and chat benchmarks. DEdit has the highest average accepted length and the highest average speedup on both target models. The speedups are over plain autoregressive decoding. They were timed differently from the FastDEdit numbers above, so the two shouldn't be compared directly.</p>
+    </div>
+    <figure>
+      <div class="scroll"><table>
+        <thead><tr><th rowspan="2">Drafter</th><th colspan="2">Qwen3-4B</th><th colspan="2">Qwen3-8B</th></tr>
+        <tr><th><i class="tau">τ</i></th><th>Speedup</th><th><i class="tau">τ</i></th><th>Speedup</th></tr></thead>
+        <tbody>
+          <tr><td>DFlash</td><td>5.89</td><td>4.81×</td><td>5.99</td><td>4.93×</td></tr>
+          <tr><td>DSpark</td><td>6.91</td><td>4.99×</td><td>7.20</td><td>5.16×</td></tr>
+          <tr><td>Domino</td><td>6.60</td><td>5.30×</td><td>6.79</td><td>5.56×</td></tr>
+          <tr class="ours"><td>DEdit</td><td>7.58</td><td>5.72×</td><td>7.75</td><td>5.97×</td></tr>
+        </tbody></table></div>
+      <figcaption>Averages over seven benchmarks, with W=32 for DEdit and W=16 for the others. <a href="https://arxiv.org/abs/2607.05147">DSpark</a> adds a small sequential module to a parallel drafter.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="try">
+  <div class="wrap">
+    <div class="prose">
+      <h2>Try it</h2>
+      <p>Clone the <a href="https://github.com/fengsxy/DEdit">repository</a>, install it, and compare FastDEdit with plain autoregressive decoding on your own prompt. The FP8 mode needs a Hopper or Ada GPU; see the <a href="https://github.com/fengsxy/DEdit/blob/main/dedit/fast_infer/README.md">FastDEdit guide</a>.</p>
+    </div>
+    <div class="code"><button type="button" class="copy" hidden>Copy</button><pre><code>git clone https://github.com/fengsxy/DEdit.git &amp;&amp; cd DEdit
+pip install -e .
+
+python dedit/fast_infer/cli_generate.py \
+  --target Qwen/Qwen3-4B \
+  --draft liddlefish/Qwen3-4B-DEdit-800K-W32 \
+  --num-passes 3 \
+  --precision fp8 \
+  --compare-ar \
+  --prompt "Solve 2x + 5 = 17 step by step."</code></pre></div>
+    <div class="scroll"><table class="models">
+      <thead><tr><th>Target model</th><th>DEdit W=16</th><th>DEdit W=32</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-4B</td><td><a href="https://huggingface.co/liddlefish/Qwen3-4B-DEdit-800K-W16">Checkpoint</a></td><td><a href="https://huggingface.co/liddlefish/Qwen3-4B-DEdit-800K-W32">Checkpoint</a></td></tr>
+        <tr><td>Qwen3-8B</td><td><a href="https://huggingface.co/liddlefish/Qwen3-8B-DEdit-800K-W16">Checkpoint</a></td><td><a href="https://huggingface.co/liddlefish/Qwen3-8B-DEdit-800K-W32">Checkpoint</a></td></tr>
+      </tbody></table></div>
+    <h3 id="bibtex">BibTeX</h3>
+    <div class="code"><button type="button" class="copy" hidden>Copy</button><pre><code>@article{yu2026dedit,
+  title   = {DEdit: Iterative Draft Editing for Speculative Decoding},
+  author  = {Yu, Longxuan and Chen, Bingsen and Shi, Peng and Lee, Dongkyu and
+             Xiang, Yi and Kobayashi, Hideo and Zhang, Sheng and Chang, Shuaichen and
+             Niu, Xing and Xu, Zhuoyan and Ver Steeg, Greg and Jiang, Jiarong},
+  journal = {arXiv preprint arXiv:2609.38510},
+  year    = {2026}
+}</code></pre></div>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap">Code is released under the MIT license and builds on <a href="https://github.com/sgl-project/SpecForge">SpecForge</a>.</div></footer>
+
+<script src="static/js/data.js"></script>
+<script src="static/js/trace.js"></script>
+<script src="static/js/charts.js"></script>
+<script src="static/js/main.js"></script>
+</body>
+</html>
